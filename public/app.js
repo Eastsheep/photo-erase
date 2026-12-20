@@ -11,7 +11,7 @@ const store = {
 const S = {
   W: 0, H: 0, base: null, mask: null, result: null, history: [],
   tool: 'lasso', drawing: false, pts: [], last: null,
-  screen: 'home', busy: false, mode: 'erase', // mode：erase（圈選移除）、portrait（職場形象照）或 restore（畫質修復）
+  screen: 'home', busy: false, mode: 'erase', // mode：erase（圈選移除）、portrait（職場形象照）、beauty（人像美容）或 restore（畫質修復）
   view: { z: 1, tx: 0, ty: 0, fit: 1 },
   pointers: new Map(), pinch: null, dragCompare: false, split: 0.5,
   instruction: '移除圈選範圍內的路人，自然補上背景',
@@ -25,10 +25,10 @@ function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.h
 function vibrate(ms = 10) { try { navigator.vibrate?.(ms); } catch {} }
 
 // ---------- 畫面切換 ----------
-const MODES = ['erase', 'portrait', 'restore'];
-const MODE_TITLE = { portrait: '職場形象照', restore: '畫質修復' };
-const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
-const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', restore: '#i-wand' };
+const MODES = ['erase', 'portrait', 'beauty', 'restore'];
+const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復' };
+const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '勾選想修的地方，按下開始美容　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
+const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand' };
 function showScreen(name) {
   S.screen = name;
   $('#home').hidden = name !== 'home';
@@ -40,9 +40,11 @@ function showScreen(name) {
   $('#editPanel').hidden = name !== 'edit';
   $('#portraitPanel').hidden = name !== 'portrait';
   $('#restorePanel').hidden = name !== 'restore';
+  $('#beautyPanel').hidden = name !== 'beauty';
+  $('#mixRow').hidden = !(name === 'result' && S.beautyGen);
   $('#coach').textContent = COACH[name] || COACH.edit;
   $('#coach').hidden = name === 'result';
-  $('#tagAfter').textContent = S.mode === 'portrait' ? '形象照' : '修復後';
+  $('#tagAfter').textContent = { portrait: '形象照', beauty: '美容後' }[S.mode] || '修復後';
   const full = S.resultFull;
   $('#resultHint').textContent = full && S.origW
     ? `原圖 ${S.origW}×${S.origH} → 修復後 ${full.width}×${full.height}　·　拖曳滑桿比對`
@@ -58,7 +60,7 @@ const UNSAVED_MSG = '修好的照片還沒儲存，離開後就找不回來了�
 $('#btnBack').onclick = () => {
   if (S.busy) return;
   if (hasUnsaved() && !confirm(UNSAVED_MSG)) return;
-  S.result = S.resultFull = null; S.baseDirty = false; showScreen('home');
+  S.result = S.resultFull = S.beautyGen = null; S.baseDirty = false; showScreen('home');
 };
 window.addEventListener('beforeunload', e => { if (hasUnsaved() || S.busy) { e.preventDefault(); e.returnValue = ''; } });
 
@@ -74,7 +76,7 @@ function onFile(e) {
     S.base = canvas(); S.base.getContext('2d').drawImage(img, 0, 0, S.W, S.H);
     URL.revokeObjectURL(url);
     S.origW = img.naturalWidth; S.origH = img.naturalHeight;
-    resetMask(); S.result = S.resultFull = null; S.baseDirty = false; S.resultSaved = false;
+    resetMask(); S.result = S.resultFull = S.beautyGen = null; S.baseDirty = false; S.resultSaved = false;
     view.width = S.W; view.height = S.H;
     $('#coach').classList.remove('fade');
     showScreen(modeScreen()); render(); updateGo();
@@ -86,14 +88,14 @@ function onFile(e) {
 $('#fileInput').addEventListener('change', onFile);
 $('#cameraInput').addEventListener('change', onFile);
 
-// 首頁模式：移除路人／職場形象照／畫質修復，三者同等，相簿與拍照按鈕依目前模式開啟
+// 首頁模式：移除路人／職場形象照／人像美容／畫質修復，四者同等，相簿與拍照按鈕依目前模式開啟
 function setHomeMode(m) {
   S.homeMode = MODES.includes(m) ? m : 'erase';
   store.set('pe.homeMode', S.homeMode);
   $$('.mode-tab').forEach(t => { const on = t.dataset.mode === S.homeMode; t.classList.toggle('on', on); t.setAttribute('aria-selected', on); });
   $$('#home [data-for]').forEach(el => el.hidden = el.dataset.for !== S.homeMode);
   $('#heroIco').setAttribute('href', HERO_ICON[S.homeMode]);
-  $('#cameraInput').setAttribute('capture', S.homeMode === 'portrait' ? 'user' : 'environment'); // 形象照預設前鏡頭
+  $('#cameraInput').setAttribute('capture', ['portrait', 'beauty'].includes(S.homeMode) ? 'user' : 'environment'); // 形象照、美容預設前鏡頭
 }
 $$('.mode-tab').forEach(t => t.onclick = () => setHomeMode(t.dataset.mode));
 setHomeMode(store.get('pe.homeMode', 'erase'));
@@ -727,6 +729,81 @@ $('#btnPortraitGo').onclick = async () => {
   } finally { setBusy(false); }
 };
 
+// ---------- 人像美容：牙齒、肌膚、五官臉型，整張重繪但只改勾選的部位 ----------
+const BEAUTY = {
+  teethWhite: '牙齒美白：把牙齒調成自然健康的亮白色（像象牙白，不要死白或發藍），去除黃斑、茶垢與色素沉澱，保留牙齒原本的透明感與每顆牙的分界',
+  teethAlign: '牙齒整齊：把歪斜、突出、交錯或高低不齊的牙齒修正成自然整齊的齒列，維持本人的牙齒大小、形狀與數量感，不要變成假牙般完全一樣的方塊牙',
+  teethGap: '修補牙齒：補上牙縫、缺角與缺牙處，讓齒列完整連續，顏色與相鄰牙齒一致',
+  smooth: '磨皮：讓肌膚細緻平滑，淡化細紋與毛孔，但必須保留真實的皮膚紋理，不要塑膠感或蠟像感',
+  blemish: '祛痘祛斑：去除痘痘、痘疤、粉刺、斑點與泛紅；本人有特色的痣保留',
+  bright: '膚色提亮：讓膚色均勻透亮、氣色紅潤，維持本人原本的膚色色調，不要過白或偏色',
+  darkCircle: '淡化黑眼圈與眼袋、淚溝，讓眼周看起來有精神',
+  oil: '去除臉部（額頭、鼻子、臉頰）的油光與過亮反光，呈現自然啞光肌膚',
+  eyes: '亮眼：讓眼白更乾淨、眼神更有光彩（自然的眼神光），去除眼白血絲',
+  bigEyes: '眼睛放大：把眼睛自然地放大一點點，比例協調，仍要像本人',
+  slim: '瘦臉：讓臉頰與下顎線條稍微收窄、更俐落，保持本人臉型特徵，背景線條不能因此扭曲',
+  chin: '去雙下巴：讓下巴與脖子的線條清楚俐落，去除雙下巴',
+  lips: '唇色紅潤：讓嘴唇自然紅潤飽滿，去除乾裂脫皮，顏色接近本人唇色的健康版本',
+  hair: '整理碎髮：去除臉旁與頭頂雜亂飛散的碎髮，髮型與髮色不變',
+};
+const BEAUTY_LEVELS = {
+  natural: '美化幅度：自然。只做輕微修飾，修完要像本人氣色好的時候，旁人看不出修過圖。',
+  normal: '美化幅度：標準。明顯變好看，但仍然寫實自然。',
+  strong: '美化幅度：明顯。修飾效果清楚可見，但仍是寫實照片、仍然是同一個人，不能變成網紅臉或動漫臉。',
+};
+const B = { items: new Set(['teethWhite', 'smooth', 'blemish']), level: 'natural' };
+function beautyPrompt(extra = '') {
+  const list = [...B.items].map((k, i) => `${i + 1}. ${BEAUTY[k]}`).join('\n');
+  return `請對這張人像照片做美容修圖，輸出同一張照片修圖後的版本。
+要修的項目（只修這些）：
+${list || '（依使用者的額外要求）'}
+${BEAUTY_LEVELS[B.level]}
+最重要：必須是同一個人、同一張照片。臉型輪廓（除非上面要求瘦臉）、五官位置與比例、表情、髮型、膚色色調、年齡感都要保留，不要換臉、不要網紅臉。上面沒列到的部位一律不動。構圖、取景、長寬比、姿勢、服裝、背景、光線、色調都要完全保持不變。照片中若有多人，每個人都套用同樣的修飾。
+畫質：寫實照片質感，解析度與清晰度不能比原圖差，不得出現文字、浮水印或相框。${extra ? `
+使用者的額外要求（優先照做，但仍須保持同一個人與同一張照片）：${extra}` : ''}`;
+}
+$$('.beauty-chips .chip').forEach(c => c.onclick = () => {
+  const k = c.dataset.beauty;
+  if (B.items.has(k)) B.items.delete(k); else B.items.add(k);
+  c.classList.toggle('on', B.items.has(k));
+});
+$$('#beautyLevelChips .chip').forEach(c => c.onclick = () => {
+  $$('#beautyLevelChips .chip').forEach(x => x.classList.toggle('on', x === c)); B.level = c.dataset.blevel;
+});
+$('#beautyExtra').value = store.get('pe.beautyExtra');
+// 美顏程度：原圖與 AI 結果按比例混合，不用重新生成
+function applyBeautyMix() {
+  const k = Number($('#beautyMix').value) / 100;
+  $('#beautyMixVal').textContent = Math.round(k * 100) + '%';
+  if (!S.beautyGen) return;
+  const out = canvas(); const o = out.getContext('2d');
+  o.drawImage(S.base, 0, 0); o.globalAlpha = k; o.drawImage(S.beautyGen, 0, 0);
+  S.result = out; S.resultSaved = false; render();
+}
+$('#beautyMix').addEventListener('input', applyBeautyMix);
+
+$('#btnBeautyGo').onclick = async () => {
+  const extra = $('#beautyExtra').value.trim();
+  if (!B.items.size && !extra) return toast('請至少勾選一個要修的項目');
+  if (!genKey()) { toast(`請先填入 ${keyLabel()}`); return openSettings(); }
+  try {
+    setBusy(true, 2, 'AI 正在幫你美容', `${engineName()} 生成中，約 15–60 秒`);
+    store.set('pe.beautyExtra', extra);
+    const prompt = beautyPrompt(extra);
+    const res = await runEngine({
+      images: [S.base.toDataURL('image/jpeg', 0.95)], prompt, enhanced: true,
+      negative: '換臉，五官改變，網紅臉，動漫臉，塑膠皮膚，蠟像感，過度磨皮，假牙感，牙齒死白，背景扭曲，構圖改變，文字，浮水印',
+    });
+    S.beautyGen = coverCanvas(await loadImage(res.image));
+    $('#beautyMix').value = 100; applyBeautyMix();
+    S.split = 0.5;
+    $('#promptUsed').textContent = prompt;
+    showScreen('result'); render(); vibrate(20);
+  } catch (err) {
+    toast('失敗：' + err.message, 6000);
+  } finally { setBusy(false); }
+};
+
 // ---------- 畫質修復：去模糊、去雜訊、放大銳化、老照片修復 ----------
 const FIXES = {
   auto: '先判斷這張照片的主要畫質問題（模糊、失焦、手震、雜訊、壓縮破圖、解析度太低、褪色或刮痕），再針對性修復',
@@ -804,16 +881,16 @@ $('#btnRestoreGo').onclick = async () => {
 };
 
 // ---------- 結果 ----------
-const modeScreen = () => S.mode === 'portrait' ? 'portrait' : S.mode === 'restore' ? 'restore' : 'edit';
+const modeScreen = () => ['portrait', 'beauty', 'restore'].includes(S.mode) ? S.mode : 'edit';
 $('#btnDiscard').onclick = () => {
   if (!S.resultSaved && !confirm('這次的結果還沒儲存，確定要放棄並重來嗎？')) return;
-  S.result = S.resultFull = null; showScreen(modeScreen()); render();
+  S.result = S.resultFull = S.beautyGen = null; showScreen(modeScreen()); render();
 };
 // 繼續修：以結果為新底圖，留在原本的功能（形象照仍是形象照，移除路人仍是移除路人）
 $('#btnKeep').onclick = () => {
   S.baseDirty = !S.resultSaved;
-  S.base = S.result; S.result = S.resultFull = null; resetMask(); showScreen(modeScreen()); render(); updateGo();
-  toast({ portrait: '已套用，可以調整服裝、背景或要求再生成一次', restore: '已套用，可以換個修復項目再修一次' }[S.mode] || '已套用，可以繼續圈選下一處');
+  S.base = S.result; S.result = S.resultFull = S.beautyGen = null; resetMask(); showScreen(modeScreen()); render(); updateGo();
+  toast({ portrait: '已套用，可以調整服裝、背景或要求再生成一次', beauty: '已套用，可以再勾選其他項目繼續美容', restore: '已套用，可以換個修復項目再修一次' }[S.mode] || '已套用，可以繼續圈選下一處');
 };
 $('#btnSave').onclick = () => {
   (S.resultFull || S.result).toBlob(async blob => {

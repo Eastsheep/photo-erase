@@ -229,9 +229,8 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 #beautyPanel>*{flex:none}
 
 /* 圖層疊圖 */
-.lboard{background:repeating-conic-gradient(#2b2f3a 0 25%,#1d2029 0 50%) 0 0/16px 16px;box-shadow:0 20px 60px -20px #000}
-#lview,#lover{position:absolute;inset:0;width:100%;height:100%;display:block}
-#lover{pointer-events:none}
+.lboard{pointer-events:none;visibility:hidden}
+#lview{position:absolute;inset:0;width:100%;height:100%;display:block;pointer-events:none}
 .lfloat{position:absolute;left:12px;top:12px;display:flex;gap:8px}
 .lfloat .icon-btn{background:rgba(0,0,0,.5);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
 #lcoach{top:60px}

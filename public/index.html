@@ -53,6 +53,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></symbol>
     <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></symbol>
+    <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></symbol>
   </defs>
 </svg>
@@ -70,6 +71,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     <div class="mode-tabs" role="tablist">
       <button class="mode-tab on" role="tab" data-mode="erase"><svg><use href="#i-lasso"/></svg>移除路人</button>
       <button class="mode-tab" role="tab" data-mode="portrait"><svg><use href="#i-briefcase"/></svg>職場形象照</button>
+      <button class="mode-tab" role="tab" data-mode="beauty"><svg><use href="#i-smile"/></svg>人像美容</button>
       <button class="mode-tab" role="tab" data-mode="restore"><svg><use href="#i-wand"/></svg>畫質修復</button>
     </div>
     <div class="hero">
@@ -81,6 +83,8 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <p data-for="erase">用手指圈出不想要的人或物，AI 自動補上自然背景。</p>
       <h1 data-for="portrait" hidden>一張生活照<br><span class="grad">變身職場形象照</span></h1>
       <p data-for="portrait" hidden>選服裝與背景、寫下你的要求，AI 保留五官，拍出專業大頭照。</p>
+      <h1 data-for="beauty" hidden>牙齒、皮膚、臉型<br><span class="grad">一次修到好看</span></h1>
+      <p data-for="beauty" hidden>美白牙齒、修整齒列、磨皮祛痘、亮眼瘦臉，勾選想修的地方，AI 自然美化、還是你本人。</p>
       <h1 data-for="restore" hidden>模糊、老舊照片<br><span class="grad">一鍵變清晰</span></h1>
       <p data-for="restore" hidden>去模糊、去雜訊、放大解析度、修復老照片，AI 保留原本的人物與構圖。</p>
     </div>
@@ -103,6 +107,11 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <li><span class="f-ico"><svg><use href="#i-briefcase"/></svg></span><div><b>正裝與背景任選</b><small>西裝、襯衫、商務休閒；棚拍、純白、辦公室</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-sparkles"/></svg></span><div><b>自訂指令</b><small>例如：微笑一點、打藍色領帶、拿掉眼鏡反光</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-shield"/></svg></span><div><b>保留本人五官</b><small>臉型、膚色、髮型不變，只換穿著與打光</small></div></li>
+    </ul>
+    <ul class="features" data-for="beauty" hidden>
+      <li><span class="f-ico"><svg><use href="#i-smile"/></svg></span><div><b>牙齒修正</b><small>美白、修整歪牙與缺口，笑容更自信</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-sparkles"/></svg></span><div><b>肌膚與五官</b><small>磨皮、祛痘祛斑、黑眼圈、亮眼、瘦臉</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-shield"/></svg></span><div><b>美顏程度可調</b><small>完成後拖動滑桿，從自然到明顯隨你選</small></div></li>
     </ul>
     <ul class="features" data-for="restore" hidden>
       <li><span class="f-ico"><svg><use href="#i-wand"/></svg></span><div><b>去模糊、去雜訊</b><small>手震、失焦、夜拍顆粒都能救</small></div></li>
@@ -188,6 +197,44 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <button id="btnPortraitGo" class="btn btn-primary btn-go"><svg><use href="#i-sparkles"/></svg>生成形象照</button>
     </div>
 
+    <div id="beautyPanel" class="panel" hidden>
+      <div class="opt-group"><span class="opt-label">牙齒</span>
+        <div class="chips beauty-chips">
+          <button class="chip on" data-beauty="teethWhite">牙齒美白</button>
+          <button class="chip" data-beauty="teethAlign">牙齒整齊</button>
+          <button class="chip" data-beauty="teethGap">補牙縫缺角</button>
+        </div>
+      </div>
+      <div class="opt-group"><span class="opt-label">肌膚</span>
+        <div class="chips beauty-chips">
+          <button class="chip on" data-beauty="smooth">磨皮</button>
+          <button class="chip on" data-beauty="blemish">祛痘祛斑</button>
+          <button class="chip" data-beauty="bright">膚色提亮</button>
+          <button class="chip" data-beauty="darkCircle">黑眼圈眼袋</button>
+          <button class="chip" data-beauty="oil">去油光</button>
+        </div>
+      </div>
+      <div class="opt-group"><span class="opt-label">五官與臉型</span>
+        <div class="chips beauty-chips">
+          <button class="chip" data-beauty="eyes">亮眼</button>
+          <button class="chip" data-beauty="bigEyes">眼睛放大</button>
+          <button class="chip" data-beauty="slim">瘦臉</button>
+          <button class="chip" data-beauty="chin">去雙下巴</button>
+          <button class="chip" data-beauty="lips">唇色紅潤</button>
+          <button class="chip" data-beauty="hair">整理碎髮</button>
+        </div>
+      </div>
+      <div class="opt-group"><span class="opt-label">美化幅度</span>
+        <div class="chips" id="beautyLevelChips">
+          <button class="chip on" data-blevel="natural">自然（看不出修過）</button>
+          <button class="chip" data-blevel="normal">標準</button>
+          <button class="chip" data-blevel="strong">明顯</button>
+        </div>
+      </div>
+      <input id="beautyExtra" class="field" type="text" maxlength="200" placeholder="自訂要求（選填），例如：門牙那顆歪的修正就好">
+      <button id="btnBeautyGo" class="btn btn-primary btn-go"><svg><use href="#i-smile"/></svg>開始美容</button>
+    </div>
+
     <div id="restorePanel" class="panel" hidden>
       <div class="opt-group"><span class="opt-label">要修什麼</span>
         <div class="chips" id="fixChips">
@@ -212,6 +259,11 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     </div>
 
     <div id="resultPanel" class="panel" hidden>
+      <div class="brush-row mix-row" id="mixRow" hidden>
+        <span class="mix-label">美顏程度</span>
+        <input id="beautyMix" type="range" min="0" max="100" value="100" aria-label="美顏程度">
+        <span class="mix-val" id="beautyMixVal">100%</span>
+      </div>
       <p class="hint-line" id="resultHint">拖曳畫面上的滑桿，比對修圖前後</p>
       <div class="result-actions">
         <button id="btnDiscard" class="btn btn-glass"><svg><use href="#i-refresh"/></svg>重來</button>

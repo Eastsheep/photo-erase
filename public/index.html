@@ -180,8 +180,8 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
         <button class="tool on" data-tool="lasso"><svg><use href="#i-lasso"/></svg><span>圈選</span></button>
         <button class="tool" data-tool="brush"><svg><use href="#i-brush"/></svg><span>塗抹</span></button>
         <button class="tool" data-tool="erase"><svg><use href="#i-eraser"/></svg><span>擦除</span></button>
-        <button class="tool" id="btnUndo"><svg><use href="#i-undo"/></svg><span>復原</span></button>
-        <button class="tool" id="btnClear"><svg><use href="#i-trash"/></svg><span>清除</span></button>
+        <button class="tool js-undo" id="btnUndo"><svg><use href="#i-undo"/></svg><span>復原</span></button>
+        <button class="tool js-clear" id="btnClear"><svg><use href="#i-trash"/></svg><span>清除</span></button>
       </div>
 
       <div class="go-row">
@@ -215,6 +215,19 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     </div>
 
     <div id="beautyPanel" class="panel" hidden>
+      <div class="opt-group"><span class="opt-label" id="beautyScope">修圖範圍：整張照片（修牙齒請先在照片上塗抹牙齒）</span>
+        <div class="dock dock-sm">
+          <button class="tool" data-tool="brush"><svg><use href="#i-brush"/></svg><span>塗抹</span></button>
+          <button class="tool" data-tool="lasso"><svg><use href="#i-lasso"/></svg><span>圈選</span></button>
+          <button class="tool" data-tool="erase"><svg><use href="#i-eraser"/></svg><span>擦除</span></button>
+          <button class="tool js-undo"><svg><use href="#i-undo"/></svg><span>復原</span></button>
+          <button class="tool js-clear"><svg><use href="#i-trash"/></svg><span>清除</span></button>
+        </div>
+        <div class="brush-row" id="bBrushRow">
+          <span class="brush-dot" id="bBrushDot"></span>
+          <input id="bBrushSize" type="range" min="6" max="80" value="22" aria-label="筆刷大小">
+        </div>
+      </div>
       <div class="opt-group"><span class="opt-label">牙齒</span>
         <div class="chips beauty-chips">
           <button class="chip on" data-beauty="teethWhite">牙齒美白</button>

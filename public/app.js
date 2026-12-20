@@ -27,7 +27,7 @@ function vibrate(ms = 10) { try { navigator.vibrate?.(ms); } catch {} }
 // ---------- 畫面切換 ----------
 const MODES = ['erase', 'portrait', 'beauty', 'restore', 'layers'];
 const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復', layers: '圖層疊圖' };
-const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '勾選想修的地方，按下開始美容　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
+const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '修牙齒：用手指塗抹牙齒，只修塗到的地方　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
 const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand', layers: '#i-layers' };
 function showScreen(name) {
   S.screen = name;
@@ -82,6 +82,7 @@ function onFile(e) {
     resetMask(); S.result = S.resultFull = S.beautyGen = null; S.baseDirty = false; S.resultSaved = false;
     view.width = S.W; view.height = S.H;
     $('#coach').classList.remove('fade');
+    if (S.mode === 'beauty') setMaskTool('brush'); else if (S.mode === 'erase') setMaskTool('lasso');
     showScreen(modeScreen()); render(); updateGo();
   };
   img.onerror = () => toast('無法讀取這張圖片');
@@ -161,7 +162,7 @@ function strokeTo(p) {
   const m = S.mask.getContext('2d');
   m.globalCompositeOperation = S.tool === 'erase' ? 'destination-out' : 'source-over';
   m.strokeStyle = '#fff'; m.lineCap = m.lineJoin = 'round';
-  m.lineWidth = Number($('#brushSize').value) * p.scale;
+  m.lineWidth = Number($(S.screen === 'beauty' ? '#bBrushSize' : '#brushSize').value) * p.scale;
   m.beginPath(); m.moveTo(S.last.x, S.last.y); m.lineTo(p.x + 0.01, p.y); m.stroke();
   S.last = p;
 }
@@ -185,7 +186,7 @@ stage.addEventListener('pointerdown', e => {
   }
   if (S.pointers.size > 2) return;
   if (S.screen === 'result') { S.dragCompare = true; setSplit(e); return; }
-  if (S.screen !== 'edit') return;
+  if (S.screen !== 'edit' && S.screen !== 'beauty') return;
   S.drawing = true; pushHistory();
   const p = pos(e); S.pts = [p]; S.last = p;
   if (S.tool !== 'lasso') strokeTo(p);
@@ -229,15 +230,19 @@ stage.addEventListener('pointerup', endPointer);
 stage.addEventListener('pointercancel', endPointer);
 
 // ---------- 工具列 ----------
-$$('[data-tool]').forEach(b => b.onclick = () => {
-  S.tool = b.dataset.tool;
-  $$('[data-tool]').forEach(x => x.classList.toggle('on', x === b));
-  $('#brushRow').hidden = S.tool === 'lasso';
-});
-function updateBrushDot() { $('#brushDot').style.setProperty('--d', Math.max(6, Math.min(40, $('#brushSize').value * 0.38)) + 'px'); }
-$('#brushSize').addEventListener('input', updateBrushDot); updateBrushDot();
-$('#btnUndo').onclick = () => { const h = S.history.pop(); if (h) { S.mask.getContext('2d').putImageData(h, 0, 0); render(); updateGo(); } };
-$('#btnClear').onclick = () => { if (maskIsEmpty()) return; pushHistory(); S.mask.getContext('2d').clearRect(0, 0, S.W, S.H); render(); updateGo(); };
+function setMaskTool(t) {
+  S.tool = t;
+  $$('[data-tool]').forEach(x => x.classList.toggle('on', x.dataset.tool === t));
+  $('#brushRow').hidden = $('#bBrushRow').hidden = t === 'lasso';
+}
+$$('[data-tool]').forEach(b => b.onclick = () => setMaskTool(b.dataset.tool));
+function updateBrushDot() {
+  $('#brushDot').style.setProperty('--d', Math.max(6, Math.min(40, $('#brushSize').value * 0.38)) + 'px');
+  $('#bBrushDot').style.setProperty('--d', Math.max(4, Math.min(28, $('#bBrushSize').value * 0.38)) + 'px');
+}
+$('#brushSize').addEventListener('input', updateBrushDot); $('#bBrushSize').addEventListener('input', updateBrushDot); updateBrushDot();
+$$('.js-undo').forEach(b => b.onclick = () => { const h = S.history.pop(); if (h) { S.mask.getContext('2d').putImageData(h, 0, 0); render(); updateGo(); } });
+$$('.js-clear').forEach(b => b.onclick = () => { if (maskIsEmpty()) return; pushHistory(); S.mask.getContext('2d').clearRect(0, 0, S.W, S.H); render(); updateGo(); });
 
 $$('.chip').forEach(c => c.onclick = () => {
   $$('.chip').forEach(x => x.classList.toggle('on', x === c));
@@ -254,7 +259,11 @@ function maskIsEmpty() {
   for (let i = 3; i < d.length; i += 4) if (d[i] > 8) return false;
   return true;
 }
-function updateGo() { $('#btnGo').disabled = S.busy || maskIsEmpty(); }
+function updateGo() {
+  const empty = maskIsEmpty();
+  $('#btnGo').disabled = S.busy || empty;
+  $('#beautyScope').textContent = empty ? '修圖範圍：整張照片（修牙齒請先在照片上塗抹牙齒）' : '修圖範圍：只修你塗抹的地方，其他像素完全不動';
+}
 
 // ---------- AI 服務：DeepSeek（優化指令，選填）+ Google Nano Banana（生圖） ----------
 function fallbackPrompt(instruction) {
@@ -609,9 +618,9 @@ async function inpaintGoogle({ images, prompt, hires }, key) {
 function loadImage(src) { return new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('結果圖片無法載入')); i.src = src; }); }
 
 // 把生成結果只貼回遮罩區域（邊緣羽化），遮罩外保留原圖像素
-function composite(genImg) {
+function composite(genImg, featherDiv = 160) {
   const gen = canvas(); gen.getContext('2d').drawImage(genImg, 0, 0, S.W, S.H);
-  const f = Math.max(8, Math.round(Math.max(S.W, S.H) / 160));
+  const f = Math.max(featherDiv > 160 ? 3 : 8, Math.round(Math.max(S.W, S.H) / featherDiv));
   const sw = Math.max(1, Math.round(S.W / f)), sh = Math.max(1, Math.round(S.H / f));
   const small = canvas(sw, sh); const sc = small.getContext('2d');
   sc.imageSmoothingQuality = 'high'; sc.drawImage(S.mask, 0, 0, sw, sh); sc.drawImage(small, 0, 0);
@@ -733,6 +742,8 @@ $('#btnPortraitGo').onclick = async () => {
 };
 
 // ---------- 人像美容：牙齒、肌膚、五官臉型，整張重繪但只改勾選的部位 ----------
+const TEETH = ['teethWhite', 'teethAlign', 'teethGap'];
+const MOUTH_LOCK = '嘴唇的形狀與厚度、嘴巴張開的大小、嘴角位置與笑容弧度、牙齦線、下巴都必須與原圖完全一致，只改牙齒本身';
 const BEAUTY = {
   teethWhite: '牙齒美白：把牙齒調成自然健康的亮白色（像象牙白，不要死白或發藍），去除黃斑、茶垢與色素沉澱，保留牙齒原本的透明感與每顆牙的分界',
   teethAlign: '牙齒整齊：把歪斜、突出、交錯或高低不齊的牙齒修正成自然整齊的齒列，維持本人的牙齒大小、形狀與數量感，不要變成假牙般完全一樣的方塊牙',
@@ -755,12 +766,14 @@ const BEAUTY_LEVELS = {
   strong: '美化幅度：明顯。修飾效果清楚可見，但仍是寫實照片、仍然是同一個人，不能變成網紅臉或動漫臉。',
 };
 const B = { items: new Set(['teethWhite', 'smooth', 'blemish']), level: 'natural' };
-function beautyPrompt(extra = '') {
+function beautyPrompt(extra = '', local = false) {
   const list = [...B.items].map((k, i) => `${i + 1}. ${BEAUTY[k]}`).join('\n');
-  return `請對這張人像照片做美容修圖，輸出同一張照片修圖後的版本。
+  const teeth = TEETH.some(k => B.items.has(k)) ? `\n牙齒相關修飾的硬性限制：${MOUTH_LOCK}。牙齒只能在原本嘴巴張開的範圍內修改，不能讓嘴巴變大變小或改變嘴型。` : '';
+  const where = local ? '\n修圖範圍：圖1 是原始照片；圖2 是同一張照片，要修的區域用半透明紅色標出。只修改紅色標記範圍內的內容，紅色範圍以外每個像素都要和圖1 完全相同；輸出不得出現任何紅色標記。' : '';
+  return `請對這張人像照片做美容修圖，輸出同一張照片修圖後的版本。${where}
 要修的項目（只修這些）：
 ${list || '（依使用者的額外要求）'}
-${BEAUTY_LEVELS[B.level]}
+${BEAUTY_LEVELS[B.level]}${teeth}
 最重要：必須是同一個人、同一張照片。臉型輪廓（除非上面要求瘦臉）、五官位置與比例、表情、髮型、膚色色調、年齡感都要保留，不要換臉、不要網紅臉。上面沒列到的部位一律不動。構圖、取景、長寬比、姿勢、服裝、背景、光線、色調都要完全保持不變。照片中若有多人，每個人都套用同樣的修飾。
 畫質：寫實照片質感，解析度與清晰度不能比原圖差，不得出現文字、浮水印或相框。${extra ? `
 使用者的額外要求（優先照做，但仍須保持同一個人與同一張照片）：${extra}` : ''}`;
@@ -788,16 +801,29 @@ $('#beautyMix').addEventListener('input', applyBeautyMix);
 $('#btnBeautyGo').onclick = async () => {
   const extra = $('#beautyExtra').value.trim();
   if (!B.items.size && !extra) return toast('請至少勾選一個要修的項目');
+  if (TEETH.some(k => B.items.has(k)) && maskIsEmpty()) {
+    setMaskTool('brush'); return toast('修牙齒要精準：請先用手指塗抹牙齒範圍，AI 只會改塗到的地方', 4500);
+  }
   if (!genKey()) { toast(`請先填入 ${keyLabel()}`); return openSettings(); }
   try {
     setBusy(true, 2, 'AI 正在幫你美容', `${engineName()} 生成中，約 15–60 秒`);
     store.set('pe.beautyExtra', extra);
-    const prompt = beautyPrompt(extra);
+    const local = !maskIsEmpty();
+    const prompt = beautyPrompt(extra, local);
+    const images = [S.base.toDataURL('image/jpeg', 0.95)];
+    if (local) { // 圖2：半透明紅色標出範圍，讓 AI 仍看得到底下的牙齒
+      const marked = canvas(); const mc = marked.getContext('2d'); mc.drawImage(S.base, 0, 0);
+      const red = canvas(); const rc = red.getContext('2d'); rc.drawImage(S.mask, 0, 0);
+      rc.globalCompositeOperation = 'source-in'; rc.fillStyle = 'rgba(255,0,0,0.45)'; rc.fillRect(0, 0, S.W, S.H);
+      mc.drawImage(red, 0, 0); images.push(marked.toDataURL('image/jpeg', 0.92));
+    }
     const res = await runEngine({
-      images: [S.base.toDataURL('image/jpeg', 0.95)], prompt, enhanced: true,
-      negative: '換臉，五官改變，網紅臉，動漫臉，塑膠皮膚，蠟像感，過度磨皮，假牙感，牙齒死白，背景扭曲，構圖改變，文字，浮水印',
+      images, prompt, enhanced: true,
+      negative: '換臉，五官改變，嘴型改變，嘴唇變形，嘴巴變大，網紅臉，動漫臉，塑膠皮膚，蠟像感，過度磨皮，假牙感，牙齒死白，紅色標記，背景扭曲，構圖改變，文字，浮水印',
     });
-    S.beautyGen = coverCanvas(await loadImage(res.image));
+    const gen = await loadImage(res.image);
+    // 有塗抹範圍：只把結果貼回塗抹處（細羽化），其他像素保留原圖；沒有就整張套用
+    S.beautyGen = local ? composite(gen, 600) : coverCanvas(gen);
     $('#beautyMix').value = 100; applyBeautyMix();
     S.split = 0.5;
     $('#promptUsed').textContent = prompt;

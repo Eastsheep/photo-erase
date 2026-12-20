@@ -225,7 +225,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .mix-row input{flex:1}
 .mix-label{font-size:13px;color:var(--muted);flex:none}
 .mix-val{font-size:13px;font-variant-numeric:tabular-nums;width:40px;text-align:right;flex:none}
-#beautyPanel{max-height:62vh;overflow-y:auto;gap:10px}
+#beautyPanel{max-height:54vh;overflow-y:auto;gap:10px}
 #beautyPanel>*{flex:none}
 
 /* 圖層疊圖 */
@@ -294,3 +294,7 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .lsliders input::-webkit-slider-thumb{margin-top:-8px}
 .sheet .lrange::-webkit-slider-thumb{margin-top:-10px}
 .lsliders input::-moz-range-track,.sheet .lrange::-moz-range-track{height:4px;border-radius:2px;background:var(--glass2)}
+.dock-sm .tool{padding:5px 0;font-size:11px}
+.dock-sm .tool svg{width:20px;height:20px}
+#bBrushRow{padding:0 2px}
+#bBrushRow .brush-dot{width:32px;height:32px}

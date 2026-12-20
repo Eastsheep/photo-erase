@@ -1,0 +1,603 @@
+'use strict';
+// ---------- 圖層疊圖：多圖層、混合模式、不透明度、移動縮放旋轉、筆刷、橡皮擦、圖層遮罩 ----------
+// 依賴 app.js 的 $、$$、S、store、canvas()、toast()、vibrate()、esc()、showScreen()
+const DOC_MAX = 2048;        // 畫布長邊上限（圖層多時手機記憶體才撐得住）
+const LAYER_MAX = 12;
+const HIST_BYTES = 160e6;    // 復原紀錄最多佔用的記憶體
+const BLENDS = [
+  ['source-over', '正常'], ['multiply', '色彩增值'], ['screen', '濾色'], ['overlay', '覆蓋'],
+  ['soft-light', '柔光'], ['hard-light', '實光'], ['darken', '變暗'], ['lighten', '變亮'],
+  ['color-dodge', '加亮顏色'], ['color-burn', '加深顏色'], ['difference', '差異化'], ['exclusion', '排除'],
+  ['hue', '色相'], ['saturation', '飽和度'], ['color', '顏色'], ['luminosity', '明度'],
+];
+const BLEND_NAME = Object.fromEntries(BLENDS);
+const PAINT_TOOLS = ['brush', 'eraser', 'mask'];
+const LCOACH = {
+  move: '單指拖曳移動圖層　·　雙指縮放、旋轉',
+  brush: '在目前圖層上作畫　·　雙指縮放畫面',
+  eraser: '擦掉目前圖層的像素　·　雙指縮放畫面',
+  mask: '遮罩：隱藏的地方隨時可以再塗回來',
+  picker: '點一下畫面取色',
+};
+const PRESET_COLORS = ['#000000', '#ffffff', '#ff4d6d', '#ff9f43', '#ffd43b', '#4ade80', '#38bdf8', '#a78bfa'];
+
+const L = {
+  W: 0, H: 0, layers: [], active: null, tool: 'move', seq: 0,
+  color: '#ff4d6d', maskMode: 'hide',
+  opts: { brush: { size: 24, opacity: 100, hardness: 80 }, eraser: { size: 40, opacity: 100, hardness: 60 }, mask: { size: 60, opacity: 100, hardness: 40 } },
+  undo: [], redo: [], dirty: false,
+  view: { z: 1, tx: 0, ty: 0, moved: false },
+  pointers: new Map(), gesture: null, stroke: null, cursor: null, raf: 0, sheetBefore: null,
+};
+try { Object.assign(L, JSON.parse(store.get('pe.layerTools', '{}'))); } catch {}
+function saveTools() { store.set('pe.layerTools', JSON.stringify({ color: L.color, maskMode: L.maskMode, opts: L.opts })); }
+
+const lstage = $('#lstage'), lboard = $('#lboard'), lview = $('#lview'), lover = $('#lover');
+const lctx = lview.getContext('2d'), loctx = lover.getContext('2d');
+
+// ---------- 小工具 ----------
+const scratchMap = {};
+function scratch(key, w, h) {
+  let s = scratchMap[key];
+  if (!s) s = scratchMap[key] = { c: document.createElement('canvas') };
+  if (s.c.width !== w || s.c.height !== h) { s.c.width = w; s.c.height = h; }
+  s.ctx = s.c.getContext('2d');
+  return s;
+}
+function solid(w, h, color) { const c = canvas(w, h); const x = c.getContext('2d'); x.fillStyle = color; x.fillRect(0, 0, w, h); return c; }
+function cloneCanvas(src) { if (!src) return null; const c = canvas(src.width, src.height); c.getContext('2d').drawImage(src, 0, 0); return c; }
+function hexRGB(h) { const n = parseInt(h.slice(1), 16); return [n >> 16 & 255, n >> 8 & 255, n & 255]; }
+function identTf() { return { x: L.W / 2, y: L.H / 2, s: 1, r: 0, fx: 1 }; }
+function fitTf(c, k = 0.8) { return { x: L.W / 2, y: L.H / 2, s: Math.min(L.W * k / c.width, L.H * k / c.height), r: 0, fx: 1 }; }
+function newLayer(name, cnv, tf) {
+  return { id: ++L.seq, name, canvas: cnv, mask: null, maskOn: true, visible: true, opacity: 1, blend: 'source-over', tf: tf || identTf() };
+}
+function idx(l = L.active) { return L.layers.indexOf(l); }
+
+function loadFileCanvas(file) {
+  return new Promise((ok, bad) => {
+    const url = URL.createObjectURL(file); const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, DOC_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = canvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
+      const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); bad(new Error('無法讀取這張圖片')); };
+    img.src = url;
+  });
+}
+
+// ---------- 座標轉換：圖層以中心點定位，可縮放、旋轉、水平翻轉 ----------
+function applyTf(ctx, l) {
+  const { x, y, s, r, fx } = l.tf;
+  ctx.translate(x, y); ctx.rotate(r); ctx.scale(s * fx, s); ctx.translate(-l.canvas.width / 2, -l.canvas.height / 2);
+}
+function toLocal(l, p) {
+  const { x, y, s, r, fx } = l.tf; const dx = p.x - x, dy = p.y - y, c = Math.cos(r), n = Math.sin(r);
+  return { x: (dx * c + dy * n) / (s * fx) + l.canvas.width / 2, y: (-dx * n + dy * c) / s + l.canvas.height / 2 };
+}
+function toDoc(l, q) {
+  const { x, y, s, r, fx } = l.tf; const lx = (q.x - l.canvas.width / 2) * s * fx, ly = (q.y - l.canvas.height / 2) * s;
+  const c = Math.cos(r), n = Math.sin(r);
+  return { x: x + lx * c - ly * n, y: y + lx * n + ly * c };
+}
+function docPtC(cx, cy) { const r = lview.getBoundingClientRect(); return { x: (cx - r.left) * L.W / r.width, y: (cy - r.top) * L.H / r.height }; }
+function docPt(e) { return docPtC(e.clientX, e.clientY); }
+function pxScale() { const r = lview.getBoundingClientRect(); return L.W / (r.width || L.W); }
+
+// ---------- 合成與繪製 ----------
+function strokeOp(st) {
+  if (st.key === 'mask') return st.mode === 'hide' ? 'destination-out' : 'source-over';
+  return st.tool === 'eraser' ? 'destination-out' : 'source-over';
+}
+// 筆畫進行中：在暫存畫布預覽（整筆不透明度一致，不會一直疊深）
+function liveOf(l, key) {
+  const st = L.stroke, src = l[key];
+  if (!st || st.l !== l || st.key !== key) return src;
+  const t = scratch(key === 'mask' ? 'lm' : 'lc', src.width, src.height);
+  t.ctx.globalCompositeOperation = 'copy'; t.ctx.globalAlpha = 1; t.ctx.drawImage(src, 0, 0);
+  t.ctx.globalCompositeOperation = strokeOp(st); t.ctx.globalAlpha = st.alpha; t.ctx.drawImage(st.buf, 0, 0);
+  t.ctx.globalAlpha = 1; t.ctx.globalCompositeOperation = 'source-over';
+  return t.c;
+}
+function compose(ctx, live) {
+  for (const l of L.layers) {
+    if (!l.visible || l.opacity <= 0) continue;
+    let src = live ? liveOf(l, 'canvas') : l.canvas;
+    if (l.mask && l.maskOn) {
+      const m = live ? liveOf(l, 'mask') : l.mask;
+      const t = scratch('lk', src.width, src.height);
+      t.ctx.globalCompositeOperation = 'copy'; t.ctx.drawImage(src, 0, 0);
+      t.ctx.globalCompositeOperation = 'destination-in'; t.ctx.drawImage(m, 0, 0);
+      t.ctx.globalCompositeOperation = 'source-over';
+      src = t.c;
+    }
+    ctx.save();
+    ctx.globalAlpha = l.opacity; ctx.globalCompositeOperation = l.blend; ctx.imageSmoothingQuality = 'high';
+    applyTf(ctx, l); ctx.drawImage(src, 0, 0);
+    ctx.restore();
+  }
+}
+function render() { if (!L.raf) L.raf = requestAnimationFrame(draw); }
+function draw() {
+  L.raf = 0;
+  if (!L.W) return;
+  lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, L.W, L.H);
+  compose(lctx, true);
+  drawOverlay();
+}
+function drawOverlay() {
+  const o = loctx; o.clearRect(0, 0, L.W, L.H);
+  const ps = pxScale(), l = L.active;
+  if (L.tool === 'move' && l) {
+    const w = l.canvas.width, h = l.canvas.height;
+    const pts = [[0, 0], [w, 0], [w, h], [0, h]].map(([x, y]) => toDoc(l, { x, y }));
+    o.save(); o.lineJoin = 'round';
+    o.beginPath(); pts.forEach((p, i) => i ? o.lineTo(p.x, p.y) : o.moveTo(p.x, p.y)); o.closePath();
+    o.lineWidth = 3 * ps; o.strokeStyle = 'rgba(0,0,0,.55)'; o.stroke();
+    o.lineWidth = 1.5 * ps; o.strokeStyle = '#fff'; o.setLineDash([6 * ps, 4 * ps]); o.stroke(); o.setLineDash([]);
+    const hs = 8 * ps; o.fillStyle = '#fff'; o.strokeStyle = 'rgba(0,0,0,.6)'; o.lineWidth = ps;
+    pts.forEach(p => { o.fillRect(p.x - hs / 2, p.y - hs / 2, hs, hs); o.strokeRect(p.x - hs / 2, p.y - hs / 2, hs, hs); });
+    o.restore();
+  }
+  if (L.cursor && PAINT_TOOLS.includes(L.tool)) {
+    const r = Math.max(1, L.opts[L.tool].size * ps / 2);
+    o.save(); o.beginPath(); o.arc(L.cursor.x, L.cursor.y, r, 0, Math.PI * 2);
+    o.lineWidth = 2.5 * ps; o.strokeStyle = 'rgba(0,0,0,.5)'; o.stroke();
+    o.lineWidth = 1.2 * ps; o.strokeStyle = '#fff'; o.stroke(); o.restore();
+  }
+}
+
+// ---------- 復原／重做 ----------
+// 結構類操作存「圖層清單快照」（只存參照，畫布本身被換掉而不是被改寫），筆畫只存改動範圍的像素
+function snap() {
+  return { active: L.active?.id, list: L.layers.map(l => ({ l, canvas: l.canvas, mask: l.mask, maskOn: l.maskOn, visible: l.visible, opacity: l.opacity, blend: l.blend, name: l.name, tf: { ...l.tf } })) };
+}
+function restoreSnap(s) {
+  L.layers = s.list.map(o => { const { l, tf, ...rest } = o; Object.assign(l, rest); l.tf = { ...tf }; return l; });
+  L.active = L.layers.find(l => l.id === s.active) || L.layers[L.layers.length - 1] || null;
+}
+function sameSnap(a, b) {
+  if (a.active !== b.active || a.list.length !== b.list.length) return false;
+  return a.list.every((x, i) => { const y = b.list[i]; return x.l === y.l && x.canvas === y.canvas && x.mask === y.mask && x.maskOn === y.maskOn && x.visible === y.visible && x.opacity === y.opacity && x.blend === y.blend && x.name === y.name && JSON.stringify(x.tf) === JSON.stringify(y.tf); });
+}
+function pushHist(e) {
+  L.undo.push(e); L.redo = []; L.dirty = true;
+  let total = L.undo.reduce((a, x) => a + (x.bytes || 0), 0);
+  while ((total > HIST_BYTES || L.undo.length > 40) && L.undo.length > 1) total -= L.undo.shift().bytes || 0;
+  updateUndo();
+}
+function commit(before) {
+  const after = snap();
+  if (sameSnap(before, after)) return false;
+  // 被換掉的畫布仍留在紀錄裡，計入記憶體
+  const now = new Set(after.list.flatMap(o => [o.canvas, o.mask]));
+  const bytes = before.list.flatMap(o => [o.canvas, o.mask]).filter(c => c && !now.has(c)).reduce((a, c) => a + c.width * c.height * 4, 0);
+  pushHist({ t: 's', before, after, bytes: bytes + 500 });
+  return true;
+}
+function op(fn) { const b = snap(); fn(); commit(b); refresh(); }
+function applyHist(e, dir) {
+  if (e.t === 'p') e.cnv.getContext('2d').putImageData(dir === 'undo' ? e.before : e.after, e.x, e.y);
+  else restoreSnap(dir === 'undo' ? e.before : e.after);
+}
+function undoL() { const e = L.undo.pop(); if (!e) return; applyHist(e, 'undo'); L.redo.push(e); L.dirty = true; refresh(); }
+function redoL() { const e = L.redo.pop(); if (!e) return; applyHist(e, 'redo'); L.undo.push(e); L.dirty = true; refresh(); }
+function updateUndo() { $('#lUndo').disabled = !L.undo.length; $('#lRedo').disabled = !L.redo.length; }
+function refresh() { renderStrip(); updateUndo(); render(); }
+
+// ---------- 開啟 / 關閉 ----------
+async function openLayers(file) {
+  try {
+    const c = await loadFileCanvas(file);
+    L.W = c.width; L.H = c.height;
+    lview.width = lover.width = L.W; lview.height = lover.height = L.H;
+    L.seq = 0; L.layers = [newLayer('背景', c)]; L.active = L.layers[0];
+    L.undo = []; L.redo = []; L.dirty = false; L.stroke = null; L.gesture = null; L.pointers.clear();
+    S.mode = 'layers';
+    showScreen('layers'); setTool('move', true); refresh();
+    requestAnimationFrame(fitLayers);
+  } catch (e) { toast(e.message); }
+}
+function resetLayers() {
+  L.layers = []; L.active = null; L.undo = []; L.redo = []; L.dirty = false; L.W = L.H = 0; L.stroke = null;
+  lview.width = lover.width = lview.height = lover.height = 1;
+}
+
+// ---------- 縮放畫面 ----------
+function applyLView() {
+  const v = L.view; lboard.style.transform = `translate(${v.tx}px,${v.ty}px) scale(${v.z})`;
+  $('#lbtnFit').hidden = !v.moved;
+}
+function fitLayers() {
+  if (!L.W) return;
+  const r = lstage.getBoundingClientRect(); if (!r.width) return;
+  const pad = 16, f = Math.min((r.width - pad * 2) / L.W, (r.height - pad * 2) / L.H);
+  const bw = L.W * f, bh = L.H * f;
+  lboard.style.width = bw + 'px'; lboard.style.height = bh + 'px';
+  L.view = { z: 1, tx: (r.width - bw) / 2, ty: (r.height - bh) / 2, moved: false };
+  applyLView(); render();
+}
+window.addEventListener('resize', () => { if (S.screen === 'layers') fitLayers(); });
+$('#lbtnFit').onclick = fitLayers;
+
+// ---------- 手勢 ----------
+function stageXYC(p) { const r = lstage.getBoundingClientRect(); return { x: p.cx - r.left, y: p.cy - r.top }; }
+function startPinch() {
+  const [a, b] = [...L.pointers.values()].map(stageXYC);
+  L.gesture = { type: 'pinch', d: Math.hypot(a.x - b.x, a.y - b.y) || 1, m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, v: { ...L.view } };
+}
+function startXf() {
+  const [a, b] = [...L.pointers.values()].map(p => docPtC(p.cx, p.cy));
+  L.gesture = { type: 'xf', a0: a, b0: b, tf0: { ...L.active.tf }, before: L.gesture?.before || snap() };
+}
+function finishGesture() {
+  const g = L.gesture; L.gesture = null;
+  if (g && g.before && commit(g.before)) renderStrip();
+}
+
+lstage.addEventListener('pointerdown', e => {
+  if (!L.W || e.target.closest('button')) return;
+  try { lstage.setPointerCapture(e.pointerId); } catch {}
+  L.pointers.set(e.pointerId, { cx: e.clientX, cy: e.clientY });
+  $('#lcoach').classList.add('fade');
+  if (L.pointers.size === 2) {
+    if (L.stroke) L.stroke = null;           // 第二指落下：取消剛開始的筆畫，改成縮放
+    L.cursor = null;
+    if (L.tool === 'move' && L.active) startXf(); else startPinch();
+    render(); return;
+  }
+  if (L.pointers.size > 2) return;
+  const p = docPt(e);
+  if (L.tool === 'move') {
+    if (!L.active) return;
+    L.gesture = { type: 'move', p0: p, tf0: { ...L.active.tf }, before: snap() };
+    return;
+  }
+  if (L.tool === 'picker') { pickColor(p); return; }
+  startStroke(p);
+});
+lstage.addEventListener('pointermove', e => {
+  if (!L.pointers.has(e.pointerId)) {
+    if (e.pointerType === 'mouse' && PAINT_TOOLS.includes(L.tool) && L.W) { L.cursor = docPt(e); render(); }
+    return;
+  }
+  L.pointers.set(e.pointerId, { cx: e.clientX, cy: e.clientY });
+  const g = L.gesture;
+  if (g?.type === 'pinch' && L.pointers.size === 2) {
+    const [a, b] = [...L.pointers.values()].map(stageXYC);
+    const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const z = Math.min(10, Math.max(0.5, g.v.z * d / g.d));
+    const wx = (g.m.x - g.v.tx) / g.v.z, wy = (g.m.y - g.v.ty) / g.v.z;
+    L.view = { z, tx: m.x - wx * z, ty: m.y - wy * z, moved: true }; applyLView(); render();
+    return;
+  }
+  if (g?.type === 'xf' && L.pointers.size === 2) {
+    const [a, b] = [...L.pointers.values()].map(p => docPtC(p.cx, p.cy));
+    const d0 = Math.hypot(g.b0.x - g.a0.x, g.b0.y - g.a0.y) || 1, d = Math.hypot(b.x - a.x, b.y - a.y);
+    const da = Math.atan2(b.y - a.y, b.x - a.x) - Math.atan2(g.b0.y - g.a0.y, g.b0.x - g.a0.x);
+    const k = d / d0, m0 = { x: (g.a0.x + g.b0.x) / 2, y: (g.a0.y + g.b0.y) / 2 }, m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const vx = g.tf0.x - m0.x, vy = g.tf0.y - m0.y, c = Math.cos(da), n = Math.sin(da);
+    const tf = L.active.tf;
+    tf.s = Math.min(50, Math.max(0.02, g.tf0.s * k)); const kk = tf.s / g.tf0.s;
+    tf.r = g.tf0.r + da; tf.x = m.x + (vx * c - vy * n) * kk; tf.y = m.y + (vx * n + vy * c) * kk;
+    render(); return;
+  }
+  if (g?.type === 'move') {
+    const p = docPt(e);
+    L.active.tf.x = g.tf0.x + p.x - g.p0.x; L.active.tf.y = g.tf0.y + p.y - g.p0.y;
+    render(); return;
+  }
+  if (L.stroke) {
+    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+    for (const ev of evs) strokeTo(docPt(ev));
+    L.cursor = docPt(e); render();
+  }
+});
+function endLPointer(e) {
+  if (!L.pointers.has(e.pointerId)) return;
+  L.pointers.delete(e.pointerId);
+  const g = L.gesture;
+  if (L.stroke && L.pointers.size === 0) endStroke();
+  if (g?.type === 'xf' && L.pointers.size === 1) {
+    // 放開一指：繼續用剩下那指移動
+    const [p] = [...L.pointers.values()];
+    L.gesture = { type: 'move', p0: docPtC(p.cx, p.cy), tf0: { ...L.active.tf }, before: g.before };
+  } else if (g?.type === 'pinch' && L.pointers.size < 2) {
+    L.gesture = null;
+  } else if (g && L.pointers.size === 0) finishGesture();
+  if (e.pointerType !== 'mouse') L.cursor = null;
+  render();
+}
+lstage.addEventListener('pointerup', endLPointer);
+lstage.addEventListener('pointercancel', endLPointer);
+lstage.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse' && !L.pointers.size) { L.cursor = null; render(); } });
+
+// ---------- 筆刷 ----------
+function makeTip(D, hard, color) {
+  const T = Math.min(512, Math.max(4, Math.ceil(D))); const c = canvas(T, T); const x = c.getContext('2d');
+  const [r, g, b] = hexRGB(color); const h = Math.min(0.96, Math.max(0, hard));
+  const gr = x.createRadialGradient(T / 2, T / 2, 0, T / 2, T / 2, T / 2);
+  gr.addColorStop(0, `rgba(${r},${g},${b},1)`); gr.addColorStop(h, `rgba(${r},${g},${b},1)`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  x.fillStyle = gr; x.fillRect(0, 0, T, T);
+  return c;
+}
+function startStroke(p) {
+  const l = L.active; if (!l) return;
+  if (!l.visible) { toast('這個圖層目前隱藏中，先點眼睛打開再畫'); return; }
+  if (L.tool === 'mask' && !l.mask) { const b = snap(); l.mask = solid(l.canvas.width, l.canvas.height, '#fff'); commit(b); renderStrip(); }
+  const key = L.tool === 'mask' ? 'mask' : 'canvas', tgt = l[key], o = L.opts[L.tool];
+  const D = Math.max(1, o.size * pxScale() / l.tf.s);
+  const buf = canvas(tgt.width, tgt.height);
+  L.stroke = {
+    l, key, tgt, buf, bctx: buf.getContext('2d'), tool: L.tool, mode: L.maskMode, alpha: o.opacity / 100, D,
+    tip: makeTip(D, o.hardness / 100, L.tool === 'brush' ? L.color : '#ffffff'), last: null, bb: [Infinity, Infinity, -Infinity, -Infinity],
+  };
+  strokeTo(p); L.cursor = p; render();
+}
+function stamp(st, q) {
+  const D = st.D; st.bctx.drawImage(st.tip, q.x - D / 2, q.y - D / 2, D, D);
+  const b = st.bb; b[0] = Math.min(b[0], q.x - D / 2); b[1] = Math.min(b[1], q.y - D / 2); b[2] = Math.max(b[2], q.x + D / 2); b[3] = Math.max(b[3], q.y + D / 2);
+}
+function strokeTo(p) {
+  const st = L.stroke; if (!st) return;
+  const q = toLocal(st.l, p);
+  if (!st.last) { stamp(st, q); st.last = q; return; }
+  const dx = q.x - st.last.x, dy = q.y - st.last.y, dist = Math.hypot(dx, dy);
+  const step = Math.max(0.5, st.D * 0.12), n = Math.floor(dist / step);
+  if (!n) return;
+  let pt = st.last;
+  for (let i = 1; i <= n; i++) { pt = { x: st.last.x + dx * i * step / dist, y: st.last.y + dy * i * step / dist }; stamp(st, pt); }
+  st.last = pt;
+}
+function endStroke() {
+  const st = L.stroke; L.stroke = null; if (!st) return;
+  const t = st.tgt;
+  const x0 = Math.max(0, Math.floor(st.bb[0])), y0 = Math.max(0, Math.floor(st.bb[1]));
+  const x1 = Math.min(t.width, Math.ceil(st.bb[2])), y1 = Math.min(t.height, Math.ceil(st.bb[3]));
+  if (x1 <= x0 || y1 <= y0) { render(); return; }
+  const w = x1 - x0, h = y1 - y0, c = t.getContext('2d');
+  const before = c.getImageData(x0, y0, w, h);
+  c.save(); c.globalAlpha = st.alpha; c.globalCompositeOperation = strokeOp(st); c.drawImage(st.buf, 0, 0); c.restore();
+  const after = c.getImageData(x0, y0, w, h);
+  pushHist({ t: 'p', cnv: t, x: x0, y: y0, before, after, bytes: w * h * 8 });
+  renderStrip(); render();
+}
+function pickColor(p) {
+  const x = Math.floor(p.x), y = Math.floor(p.y);
+  if (x < 0 || y < 0 || x >= L.W || y >= L.H) return;
+  const d = lctx.getImageData(x, y, 1, 1).data;
+  if (d[3] < 10) { toast('這裡是透明的，換個地方點'); return; }
+  L.color = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
+  saveTools(); vibrate(); setTool('brush'); toast('已取色，切換到筆刷');
+}
+
+// ---------- 工具列與選項 ----------
+function setTool(t, silent) {
+  L.tool = t;
+  $$('[data-ltool]').forEach(b => b.classList.toggle('on', b.dataset.ltool === t));
+  $$('#lopts [data-opt]').forEach(el => el.hidden = !(el.dataset.opt === t || (el.dataset.opt === 'paint' && PAINT_TOOLS.includes(t))));
+  $$('#lopts [data-only]').forEach(el => el.hidden = el.dataset.only !== t);
+  if (PAINT_TOOLS.includes(t)) syncSliders();
+  $$('#lMaskSeg button').forEach(b => b.classList.toggle('on', b.dataset.mm === L.maskMode));
+  syncColor();
+  const coach = $('#lcoach'); coach.textContent = LCOACH[t];
+  if (!silent) { coach.classList.remove('fade'); clearTimeout(setTool.t); setTool.t = setTimeout(() => coach.classList.add('fade'), 2200); }
+  renderStrip(); render();
+}
+$$('[data-ltool]').forEach(b => b.onclick = () => setTool(b.dataset.ltool));
+function syncSliders() {
+  const o = L.opts[L.tool];
+  $('#lSize').value = o.size; $('#lOpa').value = o.opacity; $('#lHard').value = o.hardness;
+  $('#lSizeV').textContent = o.size; $('#lOpaV').textContent = o.opacity + '%'; $('#lHardV').textContent = o.hardness + '%';
+}
+let cursorTimer = 0;
+[['#lSize', 'size'], ['#lOpa', 'opacity'], ['#lHard', 'hardness']].forEach(([sel, k]) => {
+  $(sel).addEventListener('input', e => {
+    if (!PAINT_TOOLS.includes(L.tool)) return;
+    L.opts[L.tool][k] = Number(e.target.value); syncSliders();
+    if (k === 'size') { // 調大小時在畫面中央顯示筆刷尺寸
+      const r = lview.getBoundingClientRect(), s = lstage.getBoundingClientRect();
+      L.cursor = docPtC(s.left + s.width / 2, s.top + s.height / 2);
+      if (r.width) render();
+      clearTimeout(cursorTimer); cursorTimer = setTimeout(() => { L.cursor = null; render(); }, 700);
+    }
+  });
+  $(sel).addEventListener('change', saveTools);
+});
+function syncColor() {
+  $('#lColor').value = L.color; $('#lAddColor').value = L.color;
+  $('#lColorSw').style.background = L.color; $('#lAddColorSw').style.background = L.color;
+  $$('#lPresets button').forEach(b => b.classList.toggle('on', b.dataset.c === L.color));
+}
+$('#lPresets').innerHTML = PRESET_COLORS.map(c => `<button type="button" data-c="${c}" style="--c:${c}" aria-label="顏色 ${c}"></button>`).join('');
+$$('#lPresets button').forEach(b => b.onclick = () => { L.color = b.dataset.c; saveTools(); syncColor(); });
+['#lColor', '#lAddColor'].forEach(s => $(s).addEventListener('input', e => { L.color = e.target.value; syncColor(); }));
+['#lColor', '#lAddColor'].forEach(s => $(s).addEventListener('change', saveTools));
+$$('#lMaskSeg button').forEach(b => b.onclick = () => { L.maskMode = b.dataset.mm; saveTools(); $$('#lMaskSeg button').forEach(x => x.classList.toggle('on', x === b)); });
+
+// 移動工具的快捷操作
+const MOVE_OPS = {
+  center: l => { l.tf.x = L.W / 2; l.tf.y = L.H / 2; },
+  fill: l => { Object.assign(l.tf, { x: L.W / 2, y: L.H / 2, r: 0, s: Math.max(L.W / l.canvas.width, L.H / l.canvas.height) }); },
+  flip: l => { l.tf.fx *= -1; },
+  reset: l => { Object.assign(l.tf, { x: L.W / 2, y: L.H / 2, r: 0, fx: 1, s: Math.min(L.W / l.canvas.width, L.H / l.canvas.height) }); },
+};
+$$('[data-mop]').forEach(b => b.onclick = () => { const l = L.active; if (l) op(() => MOVE_OPS[b.dataset.mop](l)); });
+$('#lUndo').onclick = undoL; $('#lRedo').onclick = redoL;
+document.addEventListener('keydown', e => {
+  if (S.screen !== 'layers' || !(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== 'z' || e.target.matches('input')) return;
+  e.preventDefault(); e.shiftKey ? redoL() : undoL();
+});
+
+// ---------- 圖層列 ----------
+function drawThumb(c, src, mask) {
+  const x = c.getContext('2d'), T = c.width; x.clearRect(0, 0, T, T);
+  if (mask) { x.fillStyle = '#000'; x.fillRect(0, 0, T, T); }
+  const k = Math.min(T / src.width, T / src.height), w = src.width * k, h = src.height * k;
+  x.imageSmoothingQuality = 'high'; x.drawImage(src, (T - w) / 2, (T - h) / 2, w, h);
+}
+function renderStrip() {
+  const box = $('#lstrip'); if (!box) return;
+  const list = [...L.layers].reverse(); // 上面的圖層排在左邊
+  box.innerHTML = list.map(l => `
+    <div class="lcard${l === L.active ? ' on' : ''}${l.visible ? '' : ' off'}" data-id="${l.id}">
+      <div class="lthumbs">
+        <button type="button" class="lthumb${l === L.active && L.tool !== 'mask' ? ' tgt' : ''}" data-act="px" aria-label="${esc(l.name)}"><canvas width="88" height="88"></canvas></button>
+        ${l.mask ? `<button type="button" class="lthumb lmask${l === L.active && L.tool === 'mask' ? ' tgt' : ''}${l.maskOn ? '' : ' dis'}" data-act="mask" aria-label="遮罩"><canvas width="88" height="88"></canvas></button>` : ''}
+      </div>
+      <div class="lmeta"><span class="lname">${esc(l.name)}</span><small>${l.blend === 'source-over' ? '' : BLEND_NAME[l.blend] + ' · '}${Math.round(l.opacity * 100)}%</small></div>
+      <button type="button" class="leye" data-act="eye" aria-label="${l.visible ? '隱藏' : '顯示'}"><svg><use href="#${l.visible ? 'i-eye' : 'i-eye-off'}"/></svg></button>
+    </div>`).join('');
+  box.querySelectorAll('.lcard').forEach(card => {
+    const l = L.layers.find(x => x.id === Number(card.dataset.id));
+    const cs = card.querySelectorAll('canvas');
+    drawThumb(cs[0], l.canvas, false); if (l.mask) drawThumb(cs[1], l.mask, true);
+  });
+  $('#lCount').textContent = L.layers.length;
+}
+$('#lstrip').addEventListener('click', e => {
+  const card = e.target.closest('.lcard'); if (!card) return;
+  const l = L.layers.find(x => x.id === Number(card.dataset.id)); if (!l) return;
+  const act = e.target.closest('[data-act]')?.dataset.act || 'px';
+  if (act === 'eye') { op(() => { l.visible = !l.visible; }); return; }
+  const wasActive = l === L.active;
+  L.active = l;
+  if (act === 'mask') { if (L.tool !== 'mask') return setTool('mask'); }
+  else if (wasActive && L.tool === 'mask') return setTool('brush');
+  else if (wasActive) return openLayerSheet();
+  renderStrip(); render();
+});
+$('#lMore').onclick = () => { if (L.active) openLayerSheet(); };
+
+// ---------- 圖層設定（混合模式、不透明度、遮罩、排列）----------
+$('#lBlend').innerHTML = BLENDS.map(([v, n]) => `<option value="${v}">${n}</option>`).join('');
+function fillLayerSheet() {
+  const l = L.active, i = idx(l);
+  $('#lName').value = l.name; $('#lBlend').value = l.blend;
+  $('#lOpacity').value = Math.round(l.opacity * 100); $('#lOpacityV').textContent = Math.round(l.opacity * 100) + '%';
+  $('#lMaskNone').hidden = !!l.mask; $('#lMaskHas').hidden = !l.mask;
+  $('[data-lop="maskToggle"] span').textContent = l.maskOn ? '停用遮罩' : '啟用遮罩';
+  $('[data-lop="up"]').disabled = i >= L.layers.length - 1;
+  $('[data-lop="down"]').disabled = i <= 0;
+  $('[data-lop="merge"]').disabled = i <= 0;
+  $('[data-lop="del"]').disabled = L.layers.length <= 1;
+  $('[data-lop="dup"]').disabled = L.layers.length >= LAYER_MAX;
+}
+function openLayerSheet() { L.sheetBefore = snap(); fillLayerSheet(); $('#lsheet').showModal(); }
+function flushSheet() { if (L.sheetBefore) { commit(L.sheetBefore); L.sheetBefore = snap(); } }
+$('#lName').addEventListener('input', e => { L.active.name = e.target.value.slice(0, 30) || '圖層'; renderStrip(); });
+$('#lBlend').addEventListener('change', e => { L.active.blend = e.target.value; renderStrip(); render(); });
+$('#lOpacity').addEventListener('input', e => { L.active.opacity = Number(e.target.value) / 100; $('#lOpacityV').textContent = e.target.value + '%'; render(); });
+$('#lOpacity').addEventListener('change', renderStrip);
+$('#lsheet').addEventListener('close', () => { flushSheet(); L.sheetBefore = null; refresh(); });
+$('#lsheet').addEventListener('click', e => { if (e.target === $('#lsheet')) $('#lsheet').close(); });
+
+// 向下合併：結果是整張畫布大小的新圖層，保留下層的混合模式與不透明度
+function mergeDown(up, low) {
+  const out = canvas(L.W, L.H), o = out.getContext('2d');
+  for (const [l, top] of [[low, false], [up, true]]) {
+    if (!l.visible) continue;
+    let src = l.canvas;
+    if (l.mask && l.maskOn) { const t = canvas(src.width, src.height), x = t.getContext('2d'); x.drawImage(src, 0, 0); x.globalCompositeOperation = 'destination-in'; x.drawImage(l.mask, 0, 0); src = t; }
+    o.save(); if (top) { o.globalAlpha = l.opacity; o.globalCompositeOperation = l.blend; }
+    o.imageSmoothingQuality = 'high'; applyTf(o, l); o.drawImage(src, 0, 0); o.restore();
+  }
+  low.canvas = out; low.mask = null; low.maskOn = true; low.tf = identTf(); low.visible = true;
+  L.layers.splice(idx(up), 1); L.active = low;
+}
+const LAYER_OPS = {
+  up: l => { const i = idx(l); L.layers.splice(i, 1); L.layers.splice(i + 1, 0, l); },
+  down: l => { const i = idx(l); L.layers.splice(i, 1); L.layers.splice(i - 1, 0, l); },
+  dup: l => {
+    const c = newLayer(l.name + ' 拷貝', cloneCanvas(l.canvas), { ...l.tf });
+    Object.assign(c, { mask: cloneCanvas(l.mask), maskOn: l.maskOn, opacity: l.opacity, blend: l.blend, visible: l.visible });
+    L.layers.splice(idx(l) + 1, 0, c); L.active = c;
+  },
+  merge: l => { const i = idx(l); if (i > 0) mergeDown(l, L.layers[i - 1]); },
+  del: l => { const i = idx(l); L.layers.splice(i, 1); L.active = L.layers[Math.max(0, i - 1)]; },
+  maskAdd: l => { l.mask = solid(l.canvas.width, l.canvas.height, '#fff'); l.maskOn = true; },
+  maskFromAlpha: l => { l.mask = cloneCanvas(l.canvas); const x = l.mask.getContext('2d'); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff'; x.fillRect(0, 0, l.mask.width, l.mask.height); l.maskOn = true; },
+  maskHideAll: l => { l.mask = canvas(l.canvas.width, l.canvas.height); l.maskOn = true; },
+  maskToggle: l => { l.maskOn = !l.maskOn; },
+  maskInv: l => { const m = solid(l.mask.width, l.mask.height, '#fff'), x = m.getContext('2d'); x.globalCompositeOperation = 'destination-out'; x.drawImage(l.mask, 0, 0); l.mask = m; },
+  maskApply: l => { const c = cloneCanvas(l.canvas), x = c.getContext('2d'); x.globalCompositeOperation = 'destination-in'; x.drawImage(l.mask, 0, 0); l.canvas = c; l.mask = null; },
+  maskDel: l => { l.mask = null; },
+};
+$('#lsheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-lop]'); if (!b) return;
+  e.preventDefault();
+  const name = b.dataset.lop, l = L.active; if (!l) return;
+  flushSheet();
+  op(() => LAYER_OPS[name](l));
+  if (name === 'maskAdd' || name === 'maskHideAll' || name === 'maskFromAlpha') { $('#lsheet').close(); setTool('mask'); toast(name === 'maskHideAll' ? '已全部隱藏，用遮罩筆選「顯示」把要的部分塗回來' : '已加上遮罩，用遮罩筆「隱藏」擦掉不要的部分'); return; }
+  if (name === 'del' || name === 'merge') { $('#lsheet').close(); return; }
+  L.sheetBefore = snap(); fillLayerSheet();
+});
+
+// ---------- 新增圖層 ----------
+function canAdd() { if (L.layers.length >= LAYER_MAX) { toast(`最多 ${LAYER_MAX} 個圖層，可以先合併一些`); return false; } return true; }
+function addLayer(l, msg) {
+  op(() => { L.layers.splice(idx() + 1, 0, l); L.active = l; });
+  $('#laddsheet').close();
+  if (msg) toast(msg);
+}
+$('#lAdd').onclick = () => { if (canAdd()) { syncColor(); $('#laddsheet').showModal(); } };
+$('#laddsheet').addEventListener('click', e => { if (e.target === $('#laddsheet')) $('#laddsheet').close(); });
+async function onAddFile(e) {
+  const f = e.target.files?.[0]; e.target.value = ''; if (!f || !canAdd()) return;
+  try {
+    const c = await loadFileCanvas(f);
+    const n = L.layers.filter(l => l.name.startsWith('圖片')).length + 1;
+    addLayer(newLayer(`圖片 ${n}`, c, fitTf(c)), '已加入：拖曳移動、雙指縮放旋轉');
+    setTool('move', true);
+  } catch (err) { toast(err.message); }
+}
+$('#lAddFile').addEventListener('change', onAddFile);
+$('#lAddCam').addEventListener('change', onAddFile);
+$('#laddsheet').addEventListener('click', e => {
+  const b = e.target.closest('[data-ladd]'); if (!b) return;
+  e.preventDefault(); if (!canAdd()) return;
+  const kind = b.dataset.ladd;
+  if (kind === 'blank') { addLayer(newLayer(`圖層 ${L.seq + 1}`, canvas(L.W, L.H)), '已新增空白圖層，用筆刷在上面畫'); setTool('brush', true); }
+  if (kind === 'fill') { addLayer(newLayer('純色', solid(L.W, L.H, L.color)), '已新增純色圖層，可改混合模式或加遮罩'); }
+  if (kind === 'text') {
+    const text = $('#lText').value.trim(); if (!text) { toast('請先輸入文字'); $('#lText').focus(); return; }
+    addLayer(newLayer(text.slice(0, 12), textCanvas(text, L.color)), '已加入文字：拖曳移動、雙指縮放旋轉');
+    $('#lText').value = ''; setTool('move', true);
+  }
+});
+function textCanvas(text, color) {
+  const size = Math.max(24, Math.round(Math.min(L.W, L.H) / 9));
+  const font = `800 ${size}px -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",system-ui,sans-serif`;
+  const m = canvas(1, 1).getContext('2d'); m.font = font;
+  const pad = Math.round(size * 0.25), w = Math.ceil(m.measureText(text).width) + pad * 2, h = Math.round(size * 1.35) + pad * 2;
+  const c = canvas(Math.min(w, DOC_MAX * 2), h), x = c.getContext('2d');
+  x.font = font; x.textBaseline = 'middle'; x.fillStyle = color;
+  x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = size * 0.08; x.shadowOffsetY = size * 0.03;
+  x.fillText(text, pad, h / 2);
+  return c;
+}
+
+// ---------- 儲存 ----------
+function flatten() { const c = canvas(L.W, L.H); compose(c.getContext('2d'), false); return c; }
+function hasAlpha(c) {
+  const s = canvas(128, 128), x = s.getContext('2d'); x.drawImage(c, 0, 0, 128, 128);
+  const d = x.getImageData(0, 0, 128, 128).data;
+  for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
+  return false;
+}
+$('#lSave').onclick = () => {
+  if (!L.W) return;
+  const c = flatten(), png = hasAlpha(c), type = png ? 'image/png' : 'image/jpeg';
+  c.toBlob(async blob => {
+    const file = new File([blob], `修圖達人-疊圖-${Date.now()}.${png ? 'png' : 'jpg'}`, { type });
+    try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); L.dirty = false; return; } }
+    catch (e) { if (e.name === 'AbortError') return; }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    L.dirty = false; toast(png ? '已下載（有透明區域，存成 PNG）' : '已下載');
+  }, type, 0.95);
+};
+syncColor();

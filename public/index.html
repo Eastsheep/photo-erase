@@ -54,6 +54,15 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     <symbol id="i-wand" viewBox="0 0 24 24"><path d="m21.64 3.64-1.28-1.28a1.21 1.21 0 0 0-1.72 0L2.36 18.64a1.21 1.21 0 0 0 0 1.72l1.28 1.28a1.2 1.2 0 0 0 1.72 0L21.64 5.36a1.2 1.2 0 0 0 0-1.72"/><path d="m14 7 3 3"/><path d="M5 6v4M19 14v4M10 2v2M7 8H3M21 16h-4M11 3H9"/></symbol>
     <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3M11 8v6M8 11h6"/></symbol>
     <symbol id="i-smile" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M8 14s1.5 2 4 2 4-2 4-2"/><path d="M9 9h.01M15 9h.01"/></symbol>
+    <symbol id="i-move" viewBox="0 0 24 24"><path d="M5 9l-3 3 3 3M9 5l3-3 3 3M15 19l-3 3-3-3M19 9l3 3-3 3M2 12h20M12 2v20"/></symbol>
+    <symbol id="i-mask" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><circle cx="12" cy="12" r="4.5"/><path d="M12 7.5a4.5 4.5 0 0 1 0 9z" fill="currentColor"/></symbol>
+    <symbol id="i-pipette" viewBox="0 0 24 24"><path d="m2 22 1-1h3l9-9"/><path d="M3 21v-3l9-9"/><path d="m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4z"/></symbol>
+    <symbol id="i-redo" viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3L21 13"/></symbol>
+    <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></symbol>
+    <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M9.9 4.2A10 10 0 0 1 12 4c6.5 0 10 8 10 8a17 17 0 0 1-2.2 3.2M6.6 6.6A17 17 0 0 0 2 12s3.5 8 10 8a9.7 9.7 0 0 0 5.4-1.6"/><path d="M14.1 14.1a3 3 0 1 1-4.2-4.2M2 2l20 20"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
+    <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></symbol>
   </defs>
 </svg>
@@ -73,6 +82,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <button class="mode-tab" role="tab" data-mode="portrait"><svg><use href="#i-briefcase"/></svg>職場形象照</button>
       <button class="mode-tab" role="tab" data-mode="beauty"><svg><use href="#i-smile"/></svg>人像美容</button>
       <button class="mode-tab" role="tab" data-mode="restore"><svg><use href="#i-wand"/></svg>畫質修復</button>
+      <button class="mode-tab" role="tab" data-mode="layers"><svg><use href="#i-layers"/></svg>圖層疊圖</button>
     </div>
     <div class="hero">
       <div class="hero-art">
@@ -87,6 +97,8 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <p data-for="beauty" hidden>美白牙齒、修整齒列、磨皮祛痘、亮眼瘦臉，勾選想修的地方，AI 自然美化、還是你本人。</p>
       <h1 data-for="restore" hidden>模糊、老舊照片<br><span class="grad">一鍵變清晰</span></h1>
       <p data-for="restore" hidden>去模糊、去雜訊、放大解析度、修復老照片，AI 保留原本的人物與構圖。</p>
+      <h1 data-for="layers" hidden>多張照片疊在一起<br><span class="grad">自由合成創作</span></h1>
+      <p data-for="layers" hidden>多圖層、混合模式、不透明度，搭配筆刷、橡皮擦與圖層遮罩精修邊緣，像專業修圖軟體一樣自由。</p>
     </div>
     <div class="home-actions">
       <label class="btn btn-primary btn-lg">
@@ -112,6 +124,11 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <li><span class="f-ico"><svg><use href="#i-smile"/></svg></span><div><b>牙齒修正</b><small>美白、修整歪牙與缺口，笑容更自信</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-sparkles"/></svg></span><div><b>肌膚與五官</b><small>磨皮、祛痘祛斑、黑眼圈、亮眼、瘦臉</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-shield"/></svg></span><div><b>美顏程度可調</b><small>完成後拖動滑桿，從自然到明顯隨你選</small></div></li>
+    </ul>
+    <ul class="features" data-for="layers" hidden>
+      <li><span class="f-ico"><svg><use href="#i-layers"/></svg></span><div><b>多圖層與混合模式</b><small>疊加照片、文字、純色，色彩增值、濾色、覆蓋等 16 種</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-brush"/></svg></span><div><b>筆刷與橡皮擦</b><small>可調大小、不透明度、硬度，還有滴管取色</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-mask"/></svg></span><div><b>圖層遮罩</b><small>不破壞原圖地隱藏邊緣，塗錯了隨時塗回來</small></div></li>
     </ul>
     <ul class="features" data-for="restore" hidden>
       <li><span class="f-ico"><svg><use href="#i-wand"/></svg></span><div><b>去模糊、去雜訊</b><small>手震、失焦、夜拍顆粒都能救</small></div></li>
@@ -273,7 +290,108 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <details class="prompt-used" id="promptUsedBox"><summary>查看本次 AI 指令</summary><p id="promptUsed"></p></details>
     </div>
   </section>
+
+  <!-- 圖層疊圖 -->
+  <section id="layerEditor" class="editor" hidden>
+    <div id="lstage" class="stage">
+      <div id="lboard" class="board lboard">
+        <canvas id="lview"></canvas>
+        <canvas id="lover"></canvas>
+      </div>
+      <div class="lfloat">
+        <button id="lUndo" class="icon-btn" aria-label="復原" disabled><svg><use href="#i-undo"/></svg></button>
+        <button id="lRedo" class="icon-btn" aria-label="重做" disabled><svg><use href="#i-redo"/></svg></button>
+      </div>
+      <button id="lbtnFit" class="icon-btn floating" aria-label="還原縮放" hidden><svg><use href="#i-fit"/></svg></button>
+      <div id="lcoach" class="coach"></div>
+    </div>
+    <div id="layerPanel" class="panel lpanel">
+      <div id="lopts" class="lopts">
+        <div data-opt="move" class="lmove-ops">
+          <button type="button" class="chip" data-mop="center">置中</button>
+          <button type="button" class="chip" data-mop="fill">填滿畫面</button>
+          <button type="button" class="chip" data-mop="flip">水平翻轉</button>
+          <button type="button" class="chip" data-mop="reset">重設大小</button>
+        </div>
+        <div data-opt="paint" class="lpaint">
+          <div class="lcolor-row" data-only="brush">
+            <label class="lswatch" id="lColorSw"><input id="lColor" type="color" aria-label="筆刷顏色"></label>
+            <div id="lPresets" class="lpresets"></div>
+          </div>
+          <div class="lseg" id="lMaskSeg" data-only="mask">
+            <button type="button" data-mm="hide"><span class="sw sw-b"></span>隱藏（塗黑）</button>
+            <button type="button" data-mm="reveal"><span class="sw sw-w"></span>顯示（塗白）</button>
+          </div>
+          <div class="lsliders">
+            <label><span>大小 <b id="lSizeV"></b></span><input id="lSize" type="range" min="2" max="200"></label>
+            <label><span>不透明 <b id="lOpaV"></b></span><input id="lOpa" type="range" min="1" max="100"></label>
+            <label><span>硬度 <b id="lHardV"></b></span><input id="lHard" type="range" min="0" max="100"></label>
+          </div>
+        </div>
+        <div data-opt="picker"><p class="hint-line">點一下畫面，把那裡的顏色設為筆刷色</p></div>
+      </div>
+      <div class="lstrip-row">
+        <button id="lAdd" type="button" class="lside" aria-label="新增圖層"><svg><use href="#i-plus"/></svg><span>新增</span></button>
+        <div id="lstrip" class="lstrip"></div>
+        <button id="lMore" type="button" class="lside" aria-label="圖層設定"><svg><use href="#i-sliders"/></svg><span>圖層 <b id="lCount">1</b></span></button>
+      </div>
+      <div class="dock ldock">
+        <button class="tool on" data-ltool="move"><svg><use href="#i-move"/></svg><span>移動</span></button>
+        <button class="tool" data-ltool="brush"><svg><use href="#i-brush"/></svg><span>筆刷</span></button>
+        <button class="tool" data-ltool="eraser"><svg><use href="#i-eraser"/></svg><span>橡皮擦</span></button>
+        <button class="tool" data-ltool="mask"><svg><use href="#i-mask"/></svg><span>遮罩</span></button>
+        <button class="tool" data-ltool="picker"><svg><use href="#i-pipette"/></svg><span>滴管</span></button>
+        <button class="tool tool-save" id="lSave"><svg><use href="#i-download"/></svg><span>儲存</span></button>
+      </div>
+    </div>
+  </section>
 </div>
+
+<dialog id="lsheet" class="sheet">
+  <form method="dialog">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h2>圖層設定</h2><button value="cancel" class="icon-btn" aria-label="關閉"><svg><use href="#i-x"/></svg></button></div>
+    <label>名稱<input id="lName" type="text" maxlength="30"></label>
+    <label>混合模式<select id="lBlend"></select></label>
+    <label>不透明度 <em id="lOpacityV"></em><input id="lOpacity" type="range" min="0" max="100" class="lrange"></label>
+    <div class="u-sec"><span>圖層遮罩</span></div>
+    <div class="lgrid" id="lMaskNone">
+      <button type="button" class="btn btn-glass" data-lop="maskAdd">新增遮罩（全顯示）</button>
+      <button type="button" class="btn btn-glass" data-lop="maskHideAll">新增遮罩（全隱藏）</button>
+      <button type="button" class="btn btn-glass" data-lop="maskFromAlpha">依透明度建立</button>
+    </div>
+    <div class="lgrid" id="lMaskHas">
+      <button type="button" class="btn btn-glass" data-lop="maskToggle"><span>停用遮罩</span></button>
+      <button type="button" class="btn btn-glass" data-lop="maskInv">反轉遮罩</button>
+      <button type="button" class="btn btn-glass" data-lop="maskApply">套用遮罩</button>
+      <button type="button" class="btn btn-glass" data-lop="maskDel">刪除遮罩</button>
+    </div>
+    <div class="u-sec"><span>排列與合併</span></div>
+    <div class="lgrid">
+      <button type="button" class="btn btn-glass" data-lop="up">上移一層</button>
+      <button type="button" class="btn btn-glass" data-lop="down">下移一層</button>
+      <button type="button" class="btn btn-glass" data-lop="dup">複製圖層</button>
+      <button type="button" class="btn btn-glass" data-lop="merge">向下合併</button>
+      <button type="button" class="btn btn-glass btn-danger" data-lop="del"><svg><use href="#i-trash"/></svg>刪除圖層</button>
+    </div>
+    <p class="field-hint">每個動作都可以按畫面左上角「復原」還原。</p>
+  </form>
+</dialog>
+
+<dialog id="laddsheet" class="sheet">
+  <form method="dialog">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h2>新增圖層</h2><button value="cancel" class="icon-btn" aria-label="關閉"><svg><use href="#i-x"/></svg></button></div>
+    <div class="lgrid ladd-grid">
+      <label class="btn btn-primary"><input id="lAddFile" type="file" accept="image/*" hidden><svg><use href="#i-image"/></svg>從相簿加入照片</label>
+      <label class="btn btn-glass"><input id="lAddCam" type="file" accept="image/*" capture="environment" hidden><svg><use href="#i-camera"/></svg>拍照加入</label>
+      <button type="button" class="btn btn-glass" data-ladd="blank"><svg><use href="#i-brush"/></svg>空白圖層</button>
+      <button type="button" class="btn btn-glass" data-ladd="fill"><span class="lswatch lswatch-sm" id="lAddColorSw"><input id="lAddColor" type="color" aria-label="顏色"></span>純色圖層</button>
+    </div>
+    <div class="u-sec"><span>文字圖層（使用目前顏色）</span></div>
+    <div class="row-inline"><input id="lText" class="field" type="text" maxlength="40" placeholder="輸入文字"><button type="button" class="btn btn-glass btn-sm" data-ladd="text"><svg><use href="#i-type"/></svg>加入</button></div>
+  </form>
+</dialog>
 
 <dialog id="settings" class="sheet">
   <form method="dialog">
@@ -341,5 +459,6 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
 
 <div id="toast" class="toast" hidden></div>
 <script src="app.js"></script>
+<script src="layers.js"></script>
 </body>
 </html>

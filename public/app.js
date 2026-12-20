@@ -25,14 +25,15 @@ function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.h
 function vibrate(ms = 10) { try { navigator.vibrate?.(ms); } catch {} }
 
 // ---------- 畫面切換 ----------
-const MODES = ['erase', 'portrait', 'beauty', 'restore'];
-const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復' };
+const MODES = ['erase', 'portrait', 'beauty', 'restore', 'layers'];
+const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復', layers: '圖層疊圖' };
 const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '勾選想修的地方，按下開始美容　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
-const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand' };
+const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand', layers: '#i-layers' };
 function showScreen(name) {
   S.screen = name;
   $('#home').hidden = name !== 'home';
-  $('#editor').hidden = name === 'home';
+  $('#editor').hidden = name === 'home' || name === 'layers';
+  $('#layerEditor').hidden = name !== 'layers';
   $('#brand').hidden = name !== 'home';
   $('#btnBack').hidden = name === 'home';
   $('#barTitle').hidden = name === 'home';
@@ -51,15 +52,16 @@ function showScreen(name) {
     : '拖曳畫面上的滑桿，比對修圖前後';
   $('#resultPanel').hidden = name !== 'result';
   $('#compare').hidden = $('#tagBefore').hidden = $('#tagAfter').hidden = name !== 'result';
-  if (name !== 'home') requestAnimationFrame(fitView);
+  if (name !== 'home' && name !== 'layers') requestAnimationFrame(fitView);
 }
 // ---------- 儲存檢核 ----------
 // resultSaved：目前結果是否已儲存；baseDirty：「繼續修」後畫面上的照片含有尚未儲存的修改
-function hasUnsaved() { return S.result ? !S.resultSaved : !!S.baseDirty; }
+function hasUnsaved() { if (S.screen === 'layers') return L.dirty; return S.result ? !S.resultSaved : !!S.baseDirty; }
 const UNSAVED_MSG = '修好的照片還沒儲存，離開後就找不回來了。確定要離開嗎？';
 $('#btnBack').onclick = () => {
   if (S.busy) return;
   if (hasUnsaved() && !confirm(UNSAVED_MSG)) return;
+  if (S.screen === 'layers') resetLayers();
   S.result = S.resultFull = S.beautyGen = null; S.baseDirty = false; showScreen('home');
 };
 window.addEventListener('beforeunload', e => { if (hasUnsaved() || S.busy) { e.preventDefault(); e.returnValue = ''; } });
@@ -67,6 +69,7 @@ window.addEventListener('beforeunload', e => { if (hasUnsaved() || S.busy) { e.p
 // ---------- 載入圖片 ----------
 function onFile(e) {
   const f = e.target.files?.[0]; if (!f) return;
+  if (S.homeMode === 'layers') { e.target.value = ''; return openLayers(f); }
   S.mode = S.homeMode;
   const url = URL.createObjectURL(f);
   const img = new Image();
@@ -88,7 +91,7 @@ function onFile(e) {
 $('#fileInput').addEventListener('change', onFile);
 $('#cameraInput').addEventListener('change', onFile);
 
-// 首頁模式：移除路人／職場形象照／人像美容／畫質修復，四者同等，相簿與拍照按鈕依目前模式開啟
+// 首頁模式：移除路人／職場形象照／人像美容／畫質修復／圖層疊圖，五者同等，相簿與拍照按鈕依目前模式開啟
 function setHomeMode(m) {
   S.homeMode = MODES.includes(m) ? m : 'erase';
   store.set('pe.homeMode', S.homeMode);

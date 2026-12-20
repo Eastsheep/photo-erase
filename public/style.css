@@ -294,3 +294,12 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .lsliders input::-webkit-slider-thumb{margin-top:-8px}
 .sheet .lrange::-webkit-slider-thumb{margin-top:-10px}
 .lsliders input::-moz-range-track,.sheet .lrange::-moz-range-track{height:4px;border-radius:2px;background:var(--glass2)}
+
+/* 疊圖：尺寸與解析度 */
+.lsize-btn{width:auto;padding:0 10px;gap:6px;display:flex;align-items:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.lsize-btn svg{width:18px;height:18px}
+.lchips{margin:0;padding:0;flex-wrap:wrap}
+.lcustom{align-items:flex-end;margin:12px 0 4px}
+.lcustom label{flex:1;margin:0}
+.lcustom .lx{padding-bottom:14px;color:var(--muted)}
+#lDoSave{margin-top:14px}

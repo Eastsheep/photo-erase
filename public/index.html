@@ -301,6 +301,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <div class="lfloat">
         <button id="lUndo" class="icon-btn" aria-label="復原" disabled><svg><use href="#i-undo"/></svg></button>
         <button id="lRedo" class="icon-btn" aria-label="重做" disabled><svg><use href="#i-redo"/></svg></button>
+        <button id="lSizeBtn" class="icon-btn lsize-btn" aria-label="尺寸與解析度"><svg><use href="#i-fit"/></svg><span id="lSizeTxt"></span></button>
       </div>
       <button id="lbtnFit" class="icon-btn floating" aria-label="還原縮放" hidden><svg><use href="#i-fit"/></svg></button>
       <div id="lcoach" class="coach"></div>
@@ -375,6 +376,38 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <button type="button" class="btn btn-glass btn-danger" data-lop="del"><svg><use href="#i-trash"/></svg>刪除圖層</button>
     </div>
     <p class="field-hint">每個動作都可以按畫面左上角「復原」還原。</p>
+  </form>
+</dialog>
+
+<dialog id="lsizesheet" class="sheet">
+  <form method="dialog">
+    <div class="sheet-grip"></div>
+    <div class="sheet-head"><h2>尺寸與解析度</h2><button value="cancel" class="icon-btn" aria-label="關閉"><svg><use href="#i-x"/></svg></button></div>
+    <div class="u-sec"><span>畫布比例</span></div>
+    <div class="chips lchips" id="lRatioChips">
+      <button type="button" class="chip" data-ratio="orig">原圖比例</button>
+      <button type="button" class="chip" data-ratio="1:1">1:1</button>
+      <button type="button" class="chip" data-ratio="4:5">4:5</button>
+      <button type="button" class="chip" data-ratio="3:4">3:4</button>
+      <button type="button" class="chip" data-ratio="9:16">9:16 限動</button>
+      <button type="button" class="chip" data-ratio="4:3">4:3</button>
+      <button type="button" class="chip" data-ratio="16:9">16:9</button>
+    </div>
+    <div class="u-sec"><span>輸出解析度</span></div>
+    <div class="chips lchips" id="lResChips">
+      <button type="button" class="chip" data-res="orig" id="lResOrig">原圖</button>
+      <button type="button" class="chip" data-res="3840">4K（長邊 3840）</button>
+      <button type="button" class="chip" data-res="2048">2K（長邊 2048）</button>
+      <button type="button" class="chip" data-res="1080">社群 1080</button>
+      <button type="button" class="chip" data-res="custom">自訂</button>
+    </div>
+    <div class="row-inline lcustom" id="lCustomRow" hidden>
+      <label>寬<input id="lOutW" type="number" inputmode="numeric" min="16" max="16000"></label>
+      <span class="lx">×</span>
+      <label>高<input id="lOutH" type="number" inputmode="numeric" min="16" max="16000"></label>
+    </div>
+    <p class="field-hint" id="lResHint"></p>
+    <button type="button" id="lDoSave" class="btn btn-primary btn-block">儲存</button>
   </form>
 </dialog>
 

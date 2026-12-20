@@ -1,7 +1,10 @@
 'use strict';
 // ---------- 圖層疊圖：多圖層、混合模式、不透明度、移動縮放旋轉、筆刷、橡皮擦、圖層遮罩 ----------
 // 依賴 app.js 的 $、$$、S、store、canvas()、toast()、vibrate()、esc()、showScreen()
-const DOC_MAX = 2048;        // 畫布長邊上限（圖層多時手機記憶體才撐得住）
+const DOC_MAX = 2048;        // 編輯畫布（手繪圖層）長邊上限，圖層多時手機才跑得動
+const SRC_MAX = 4096;        // 照片圖層保留的原圖長邊上限，輸出高解析度時用
+const OUT_AREA = 16e6;       // iPhone Safari 單張畫布約 1670 萬像素上限
+const RATIOS = { orig: 0, '1:1': 1, '4:5': 4 / 5, '3:4': 3 / 4, '9:16': 9 / 16, '4:3': 4 / 3, '16:9': 16 / 9 };
 const LAYER_MAX = 12;
 const HIST_BYTES = 160e6;    // 復原紀錄最多佔用的記憶體
 const BLENDS = [
@@ -22,7 +25,7 @@ const LCOACH = {
 const PRESET_COLORS = ['#000000', '#ffffff', '#ff4d6d', '#ff9f43', '#ffd43b', '#4ade80', '#38bdf8', '#a78bfa'];
 
 const L = {
-  W: 0, H: 0, layers: [], active: null, tool: 'move', seq: 0,
+  W: 0, H: 0, srcLong: 0, baseRatio: 1, ratio: 'orig', res: 'orig', customW: 0, layers: [], active: null, tool: 'move', seq: 0,
   color: '#ff4d6d', maskMode: 'hide',
   opts: { brush: { size: 24, opacity: 100, hardness: 80 }, eraser: { size: 40, opacity: 100, hardness: 60 }, mask: { size: 60, opacity: 100, hardness: 40 } },
   undo: [], redo: [], dirty: false,
@@ -54,11 +57,11 @@ function newLayer(name, cnv, tf) {
 }
 function idx(l = L.active) { return L.layers.indexOf(l); }
 
-function loadFileCanvas(file) {
+function loadFileCanvas(file, max = SRC_MAX) {
   return new Promise((ok, bad) => {
     const url = URL.createObjectURL(file); const img = new Image();
     img.onload = () => {
-      const k = Math.min(1, DOC_MAX / Math.max(img.naturalWidth, img.naturalHeight));
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
       const c = canvas(Math.max(1, Math.round(img.naturalWidth * k)), Math.max(1, Math.round(img.naturalHeight * k)));
       const x = c.getContext('2d'); x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url); ok(c);
@@ -152,14 +155,16 @@ function drawOverlay() {
 // ---------- 復原／重做 ----------
 // 結構類操作存「圖層清單快照」（只存參照，畫布本身被換掉而不是被改寫），筆畫只存改動範圍的像素
 function snap() {
-  return { active: L.active?.id, list: L.layers.map(l => ({ l, canvas: l.canvas, mask: l.mask, maskOn: l.maskOn, visible: l.visible, opacity: l.opacity, blend: l.blend, name: l.name, tf: { ...l.tf } })) };
+  return { W: L.W, H: L.H, ratio: L.ratio, active: L.active?.id, list: L.layers.map(l => ({ l, canvas: l.canvas, mask: l.mask, maskOn: l.maskOn, visible: l.visible, opacity: l.opacity, blend: l.blend, name: l.name, tf: { ...l.tf } })) };
 }
 function restoreSnap(s) {
+  if (s.W !== L.W || s.H !== L.H) setDocSize(s.W, s.H);
+  L.ratio = s.ratio;
   L.layers = s.list.map(o => { const { l, tf, ...rest } = o; Object.assign(l, rest); l.tf = { ...tf }; return l; });
   L.active = L.layers.find(l => l.id === s.active) || L.layers[L.layers.length - 1] || null;
 }
 function sameSnap(a, b) {
-  if (a.active !== b.active || a.list.length !== b.list.length) return false;
+  if (a.W !== b.W || a.H !== b.H || a.active !== b.active || a.list.length !== b.list.length) return false;
   return a.list.every((x, i) => { const y = b.list[i]; return x.l === y.l && x.canvas === y.canvas && x.mask === y.mask && x.maskOn === y.maskOn && x.visible === y.visible && x.opacity === y.opacity && x.blend === y.blend && x.name === y.name && JSON.stringify(x.tf) === JSON.stringify(y.tf); });
 }
 function pushHist(e) {
@@ -185,15 +190,18 @@ function applyHist(e, dir) {
 function undoL() { const e = L.undo.pop(); if (!e) return; applyHist(e, 'undo'); L.redo.push(e); L.dirty = true; refresh(); }
 function redoL() { const e = L.redo.pop(); if (!e) return; applyHist(e, 'redo'); L.undo.push(e); L.dirty = true; refresh(); }
 function updateUndo() { $('#lUndo').disabled = !L.undo.length; $('#lRedo').disabled = !L.redo.length; }
-function refresh() { renderStrip(); updateUndo(); render(); }
+function refresh() { renderStrip(); updateUndo(); updateSizeChip(); render(); }
 
 // ---------- 開啟 / 關閉 ----------
 async function openLayers(file) {
   try {
     const c = await loadFileCanvas(file);
-    L.W = c.width; L.H = c.height;
+    // 編輯畫布最長 DOC_MAX；背景照片本身保留到 SRC_MAX，輸出大圖時才不會糊
+    const k = Math.min(1, DOC_MAX / Math.max(c.width, c.height));
+    L.W = Math.round(c.width * k); L.H = Math.round(c.height * k);
     lview.width = lover.width = L.W; lview.height = lover.height = L.H;
-    L.seq = 0; L.layers = [newLayer('背景', c)]; L.active = L.layers[0];
+    L.srcLong = Math.max(c.width, c.height); L.baseRatio = c.width / c.height; L.ratio = 'orig'; L.res = 'orig'; L.customW = 0;
+    L.seq = 0; L.layers = [newLayer('背景', c, { x: L.W / 2, y: L.H / 2, s: L.W / c.width, r: 0, fx: 1 })]; L.active = L.layers[0];
     L.undo = []; L.redo = []; L.dirty = false; L.stroke = null; L.gesture = null; L.pointers.clear();
     S.mode = 'layers';
     showScreen('layers'); setTool('move', true); refresh();
@@ -203,6 +211,11 @@ async function openLayers(file) {
 function resetLayers() {
   L.layers = []; L.active = null; L.undo = []; L.redo = []; L.dirty = false; L.W = L.H = 0; L.stroke = null;
   lview.width = lover.width = lview.height = lover.height = 1;
+}
+
+function setDocSize(w, h) {
+  L.W = w; L.H = h; lview.width = lover.width = w; lview.height = lover.height = h;
+  fitLayers(); updateSizeChip();
 }
 
 // ---------- 縮放畫面 ----------
@@ -496,7 +509,10 @@ $('#lsheet').addEventListener('click', e => { if (e.target === $('#lsheet')) $('
 
 // 向下合併：結果是整張畫布大小的新圖層，保留下層的混合模式與不透明度
 function mergeDown(up, low) {
-  const out = canvas(L.W, L.H), o = out.getContext('2d');
+  // 合併結果保留兩層中較高的解析度（最高 SRC_MAX），避免合併後畫質下降
+  const m = Math.min(SRC_MAX / Math.max(L.W, L.H), Math.max(1, 1 / low.tf.s, 1 / up.tf.s));
+  const out = canvas(Math.round(L.W * m), Math.round(L.H * m)), o = out.getContext('2d');
+  o.scale(m, m);
   for (const [l, top] of [[low, false], [up, true]]) {
     if (!l.visible) continue;
     let src = l.canvas;
@@ -504,7 +520,7 @@ function mergeDown(up, low) {
     o.save(); if (top) { o.globalAlpha = l.opacity; o.globalCompositeOperation = l.blend; }
     o.imageSmoothingQuality = 'high'; applyTf(o, l); o.drawImage(src, 0, 0); o.restore();
   }
-  low.canvas = out; low.mask = null; low.maskOn = true; low.tf = identTf(); low.visible = true;
+  low.canvas = out; low.mask = null; low.maskOn = true; low.tf = { ...identTf(), s: 1 / m }; low.visible = true;
   L.layers.splice(idx(up), 1); L.active = low;
 }
 const LAYER_OPS = {
@@ -564,40 +580,96 @@ $('#laddsheet').addEventListener('click', e => {
   if (kind === 'fill') { addLayer(newLayer('純色', solid(L.W, L.H, L.color)), '已新增純色圖層，可改混合模式或加遮罩'); }
   if (kind === 'text') {
     const text = $('#lText').value.trim(); if (!text) { toast('請先輸入文字'); $('#lText').focus(); return; }
-    addLayer(newLayer(text.slice(0, 12), textCanvas(text, L.color)), '已加入文字：拖曳移動、雙指縮放旋轉');
+    const tc = textCanvas(text, L.color);
+    addLayer(newLayer(text.slice(0, 12), tc, { ...identTf(), s: 0.5 }), '已加入文字：拖曳移動、雙指縮放旋轉');
     $('#lText').value = ''; setTool('move', true);
   }
 });
 function textCanvas(text, color) {
-  const size = Math.max(24, Math.round(Math.min(L.W, L.H) / 9));
+  const size = Math.max(48, Math.round(Math.min(L.W, L.H) / 4.5)); // 以 2 倍大小繪製，放大輸出時字仍清晰
   const font = `800 ${size}px -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC",system-ui,sans-serif`;
   const m = canvas(1, 1).getContext('2d'); m.font = font;
   const pad = Math.round(size * 0.25), w = Math.ceil(m.measureText(text).width) + pad * 2, h = Math.round(size * 1.35) + pad * 2;
-  const c = canvas(Math.min(w, DOC_MAX * 2), h), x = c.getContext('2d');
+  const c = canvas(Math.min(w, SRC_MAX * 2), h), x = c.getContext('2d');
   x.font = font; x.textBaseline = 'middle'; x.fillStyle = color;
   x.shadowColor = 'rgba(0,0,0,.25)'; x.shadowBlur = size * 0.08; x.shadowOffsetY = size * 0.03;
   x.fillText(text, pad, h / 2);
   return c;
 }
 
-// ---------- 儲存 ----------
-function flatten() { const c = canvas(L.W, L.H); compose(c.getContext('2d'), false); return c; }
+// ---------- 尺寸與解析度、儲存 ----------
+function srcLongNow() { return Math.max(L.srcLong, Math.max(L.W, L.H)); }
+function outDims() {
+  const a = L.W / L.H;
+  let w, h;
+  if (L.res === 'custom' && L.customW > 0) { w = L.customW; h = w / a; }
+  else { const long = L.res === 'orig' ? srcLongNow() : Number(L.res); w = a >= 1 ? long : long * a; h = a >= 1 ? long / a : long; }
+  const k = Math.min(1, Math.sqrt(OUT_AREA / (w * h)));
+  return { w: Math.max(16, Math.round(w * k)), h: Math.max(16, Math.round(h * k)), capped: k < 1 };
+}
+function updateSizeChip() { if (!L.W) return; const d = outDims(); $('#lSizeTxt').textContent = `${d.w}×${d.h}`; }
+// 改畫布比例：長邊不變，各圖層跟著畫布中心移動
+function setRatio(key) {
+  const r = key === 'orig' ? L.baseRatio : RATIOS[key];
+  const long = Math.max(L.W, L.H);
+  const nW = Math.round(r >= 1 ? long : long * r), nH = Math.round(r >= 1 ? long / r : long);
+  if (nW === L.W && nH === L.H) { L.ratio = key; return; }
+  op(() => {
+    const dx = (nW - L.W) / 2, dy = (nH - L.H) / 2;
+    L.layers.forEach(l => { l.tf = { ...l.tf, x: l.tf.x + dx, y: l.tf.y + dy }; });
+    L.ratio = key; setDocSize(nW, nH);
+  });
+}
+function fillSizeSheet() {
+  $$('#lRatioChips .chip').forEach(c => c.classList.toggle('on', c.dataset.ratio === L.ratio));
+  $$('#lResChips .chip').forEach(c => c.classList.toggle('on', c.dataset.res === L.res));
+  const a = L.W / L.H, long = srcLongNow();
+  $('#lResOrig').textContent = `原圖 ${Math.round(a >= 1 ? long : long * a)}×${Math.round(a >= 1 ? long / a : long)}`;
+  const d = outDims();
+  $('#lCustomRow').hidden = L.res !== 'custom';
+  if (L.res === 'custom') { if (document.activeElement !== $('#lOutW')) $('#lOutW').value = d.w; if (document.activeElement !== $('#lOutH')) $('#lOutH').value = d.h; }
+  const big = Math.max(d.w, d.h) > long;
+  $('#lResHint').textContent = [
+    d.capped ? '已縮到手機能處理的最大尺寸（約 1600 萬像素）。' : '',
+    big ? `比原圖（長邊 ${long}px）大，放大後不會多出細節，會稍微變柔。` : '',
+    '手繪筆畫以長邊 2048px 繪製，輸出更大時會略柔。',
+  ].join('');
+  $('#lDoSave').innerHTML = `<svg><use href="#i-download"/></svg>儲存 ${d.w}×${d.h}`;
+  updateSizeChip();
+}
+function openSizeSheet() { if (!L.W) return; if (!L.customW) L.customW = outDims().w; fillSizeSheet(); $('#lsizesheet').showModal(); }
+$('#lSizeBtn').onclick = openSizeSheet;
+$('#lSave').onclick = openSizeSheet;
+$('#lsizesheet').addEventListener('click', e => {
+  if (e.target === $('#lsizesheet')) return $('#lsizesheet').close();
+  const c = e.target.closest('[data-ratio],[data-res]'); if (!c) return;
+  e.preventDefault();
+  if (c.dataset.ratio) setRatio(c.dataset.ratio);
+  if (c.dataset.res) { if (c.dataset.res === 'custom' && L.res !== 'custom') L.customW = outDims().w; L.res = c.dataset.res; }
+  fillSizeSheet();
+});
+$('#lOutW').addEventListener('input', e => { const v = Number(e.target.value); if (v >= 16) { L.customW = Math.min(16000, v); fillSizeSheet(); } });
+$('#lOutH').addEventListener('input', e => { const v = Number(e.target.value); if (v >= 16) { L.customW = Math.min(16000, Math.round(v * L.W / L.H)); fillSizeSheet(); } });
+$('#lDoSave').addEventListener('click', e => { e.preventDefault(); $('#lsizesheet').close(); saveLayers(); });
+
+function flatten(w = L.W, h = L.H) { const c = canvas(w, h), x = c.getContext('2d'); x.scale(w / L.W, h / L.H); compose(x, false); return c; }
 function hasAlpha(c) {
   const s = canvas(128, 128), x = s.getContext('2d'); x.drawImage(c, 0, 0, 128, 128);
   const d = x.getImageData(0, 0, 128, 128).data;
   for (let i = 3; i < d.length; i += 4) if (d[i] < 250) return true;
   return false;
 }
-$('#lSave').onclick = () => {
+function saveLayers() {
   if (!L.W) return;
-  const c = flatten(), png = hasAlpha(c), type = png ? 'image/png' : 'image/jpeg';
+  const d = outDims(), c = flatten(d.w, d.h), png = hasAlpha(c), type = png ? 'image/png' : 'image/jpeg';
   c.toBlob(async blob => {
-    const file = new File([blob], `修圖達人-疊圖-${Date.now()}.${png ? 'png' : 'jpg'}`, { type });
+    if (!blob) { toast('圖片太大，手機記憶體不夠，請把解析度調小一點'); return; }
+    const file = new File([blob], `修圖達人-疊圖-${d.w}x${d.h}-${Date.now()}.${png ? 'png' : 'jpg'}`, { type });
     try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file] }); L.dirty = false; return; } }
     catch (e) { if (e.name === 'AbortError') return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    L.dirty = false; toast(png ? '已下載（有透明區域，存成 PNG）' : '已下載');
+    L.dirty = false; toast(`已下載 ${d.w}×${d.h}${png ? '（有透明區域，存成 PNG）' : ''}`);
   }, type, 0.95);
-};
+}
 syncColor();

@@ -339,7 +339,19 @@ async function fetchOrModels(key) {
     const inp = a.input_modalities || [], out = a.output_modalities || [];
     return out.includes('image') && (inp.length === 0 || inp.includes('image'));
   };
-  return list.filter(canEdit).map(m => ({ id: m.id, name: m.name || m.id })).sort((a, b) => a.name.localeCompare(b.name));
+  const params = m => { const p = m.supported_parameters; return Array.isArray(p) ? p : p && typeof p === 'object' ? Object.keys(p) : null; };
+  return list.filter(canEdit).map(m => ({ id: m.id, name: m.name || m.id, params: params(m) })).sort((a, b) => a.name.localeCompare(b.name));
+}
+// 送 OpenRouter 前把圖縮小，避免 413（請求太大）或供應商拒收大圖
+async function shrinkDataURL(url, maxSide) {
+  if (!url.startsWith('data:')) return url;
+  const img = await loadImage(url);
+  const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  if (k === 1 && url.length < 3e6) return url;
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.9);
 }
 function extractOrImage(d) {
   const b = d?.data?.[0];
@@ -358,26 +370,33 @@ async function inpaintOpenRouter({ images, prompt }, key) {
     return { ok: r.ok, status: r.status, data: await r.json().catch(() => ({})) };
   };
   const aspect = nearestAspect();
-  // 1) 新版專用圖片端點
+  const info = orCache().find(m => m.id === model);
+  const sendAspect = !info?.params || info.params.includes('aspect_ratio');
   const ref = url => ({ type: 'image_url', image_url: { url } });
-  let res = await post('/images', { model, prompt, input_references: images.map(ref), aspect_ratio: aspect, n: 1 });
-  if (!res.ok && res.status === 400) res = await post('/images', { model, prompt, input_references: images.map(ref), n: 1 });
+  const retryable = s => [400, 404, 405, 413, 415, 422, 500, 502].includes(s);
+  // 1) 新版專用圖片端點（Muse Image 2 等新模型只走這裡），先送 2048px，失敗再縮到 1280px、拿掉比例參數
+  let imgs = await Promise.all(images.map(u => shrinkDataURL(u, 2048)));
+  let res = await post('/images', { model, prompt, input_references: imgs.map(ref), ...(sendAspect ? { aspect_ratio: aspect } : {}), n: 1 });
+  if (!res.ok && retryable(res.status)) {
+    imgs = await Promise.all(images.map(u => shrinkDataURL(u, 1280)));
+    res = await post('/images', { model, prompt, input_references: imgs.map(ref) });
+  }
   // 2) 退回 chat completions 的圖片輸出
-  if (!res.ok && [400, 404, 405].includes(res.status)) {
+  if (!res.ok && retryable(res.status)) {
     const fb = await post('/chat/completions', {
       model, modalities: ['image', 'text'],
       messages: [{ role: 'user', content: [
         { type: 'text', text: prompt },
-        ...images.map(url => ({ type: 'image_url', image_url: { url } })),
+        ...imgs.map(url => ({ type: 'image_url', image_url: { url } })),
       ] }],
       usage: { include: true },
     });
     if (fb.ok) res = fb;
   }
   if (!res.ok) {
-    const hint = { 401: 'API Key 錯誤。', 402: 'OpenRouter 餘額不足，請到 openrouter.ai/credits 儲值。', 429: '請求太頻繁，稍後再試。' }[res.status] || '';
+    const hint = { 401: 'API Key 錯誤。', 402: 'OpenRouter 餘額不足，請到 openrouter.ai/credits 儲值。', 403: '這把 Key 被設了花費上限或此模型被封鎖，請到 openrouter.ai/settings 檢查。', 404: '找不到這個模型，請到設定按「更新清單」重新選。', 413: '圖片太大。', 429: '請求太頻繁，稍後再試。' }[res.status] || '';
     const msg = res.data?.error?.message || res.data?.message || '';
-    throw new Error(`OpenRouter ${res.status}${hint ? '：' + hint : ''}${msg ? `（${String(msg).slice(0, 160)}）` : ''}`);
+    throw new Error(`OpenRouter ${res.status}${hint ? '：' + hint : ''}${msg ? `（${String(msg).slice(0, 240)}）` : ''}`);
   }
   const out = extractOrImage(res.data);
   if (!out) throw new Error('這個模型沒有回傳圖片，請換一個模型試試');
@@ -827,7 +846,8 @@ function syncEngine() {
   $$('.qwen-only').forEach(el => el.hidden = e !== 'qwen');
   $$('.google-only').forEach(el => el.hidden = e !== 'google');
   $$('.or-only').forEach(el => el.hidden = e !== 'openrouter');
-  if (e === 'openrouter' && !orCache().length && $('#setOr').value.trim()) loadOrModels();
+  const stale = Date.now() - Number(store.get('pe.orModelsAt', 0)) > 6 * 3600e3;
+  if (e === 'openrouter' && (stale || !orCache().length) && $('#setOr').value.trim()) loadOrModels();
 }
 function orCache() { try { return JSON.parse(store.get('pe.orModels', '[]')); } catch { return []; } }
 function fillOrSelect() {
@@ -842,7 +862,7 @@ async function loadOrModels() {
   const btn = $('#btnOrRefresh'); btn.disabled = true; btn.textContent = '讀取中…';
   try {
     const list = await fetchOrModels($('#setOr').value.trim());
-    store.set('pe.orModels', JSON.stringify(list)); fillOrSelect();
+    store.set('pe.orModels', JSON.stringify(list)); store.set('pe.orModelsAt', String(Date.now())); fillOrSelect();
     $('#orHint').textContent = `找到 ${list.length} 個可修圖的模型（可輸入圖片、輸出圖片）`;
   } catch (e) {
     $('#orHint').textContent = `讀取模型清單失敗（${e.message}），請確認網路或 Key`;

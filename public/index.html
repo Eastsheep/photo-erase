@@ -307,10 +307,8 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
   <!-- 圖層疊圖 -->
   <section id="layerEditor" class="editor" hidden>
     <div id="lstage" class="stage">
-      <div id="lboard" class="board lboard">
-        <canvas id="lview"></canvas>
-        <canvas id="lover"></canvas>
-      </div>
+      <canvas id="lview"></canvas>
+      <div id="lboard" class="board lboard"></div>
       <div class="lfloat">
         <button id="lUndo" class="icon-btn" aria-label="復原" disabled><svg><use href="#i-undo"/></svg></button>
         <button id="lRedo" class="icon-btn" aria-label="重做" disabled><svg><use href="#i-redo"/></svg></button>

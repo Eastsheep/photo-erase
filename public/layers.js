@@ -36,8 +36,9 @@ const L = {
 try { Object.assign(L, JSON.parse(store.get('pe.layerTools', '{}'))); } catch {}
 function saveTools() { store.set('pe.layerTools', JSON.stringify({ color: L.color, maskMode: L.maskMode, opts: L.opts })); }
 
-const lstage = $('#lstage'), lboard = $('#lboard'), lview = $('#lview'), lover = $('#lover');
-const lctx = lview.getContext('2d'), loctx = lover.getContext('2d');
+// lview 是蓋滿畫面、以螢幕實際像素繪製的畫布（縮放時從原圖重畫，才不會糊）；lboard 只負責定位與縮放手勢
+const lstage = $('#lstage'), lboard = $('#lboard'), lview = $('#lview');
+const lctx = lview.getContext('2d');
 
 // ---------- 小工具 ----------
 const scratchMap = {};
@@ -88,9 +89,9 @@ function toDoc(l, q) {
   const c = Math.cos(r), n = Math.sin(r);
   return { x: x + lx * c - ly * n, y: y + lx * n + ly * c };
 }
-function docPtC(cx, cy) { const r = lview.getBoundingClientRect(); return { x: (cx - r.left) * L.W / r.width, y: (cy - r.top) * L.H / r.height }; }
+function docPtC(cx, cy) { const r = lboard.getBoundingClientRect(); return { x: (cx - r.left) * L.W / r.width, y: (cy - r.top) * L.H / r.height }; }
 function docPt(e) { return docPtC(e.clientX, e.clientY); }
-function pxScale() { const r = lview.getBoundingClientRect(); return L.W / (r.width || L.W); }
+function pxScale() { const r = lboard.getBoundingClientRect(); return L.W / (r.width || L.W); }
 
 // ---------- 合成與繪製 ----------
 function strokeOp(st) {
@@ -107,34 +108,58 @@ function liveOf(l, key) {
   t.ctx.globalAlpha = 1; t.ctx.globalCompositeOperation = 'source-over';
   return t.c;
 }
-function compose(ctx, live) {
+// view：畫在螢幕上時，沒被筆刷改過的照片直接用原圖（放大看也清楚）
+function compose(ctx, live, view) {
   for (const l of L.layers) {
     if (!l.visible || l.opacity <= 0) continue;
-    let src = live ? liveOf(l, 'canvas') : l.canvas;
+    const cw = l.canvas.width, ch = l.canvas.height;
+    const stroking = L.stroke && L.stroke.l === l && L.stroke.key === 'canvas';
+    let src = view && l.src && !stroking ? l.src : live ? liveOf(l, 'canvas') : l.canvas;
     if (l.mask && l.maskOn) {
       const m = live ? liveOf(l, 'mask') : l.mask;
-      const t = scratch('lk', src.width, src.height);
-      t.ctx.globalCompositeOperation = 'copy'; t.ctx.drawImage(src, 0, 0);
+      const t = scratch('lk', cw, ch);
+      t.ctx.globalCompositeOperation = 'copy'; t.ctx.imageSmoothingQuality = 'high'; t.ctx.drawImage(src, 0, 0, cw, ch);
       t.ctx.globalCompositeOperation = 'destination-in'; t.ctx.drawImage(m, 0, 0);
       t.ctx.globalCompositeOperation = 'source-over';
       src = t.c;
     }
     ctx.save();
-    ctx.globalAlpha = l.opacity; ctx.globalCompositeOperation = l.blend; ctx.imageSmoothingQuality = 'high';
-    applyTf(ctx, l); ctx.drawImage(src, 0, 0);
+    ctx.globalAlpha = l.opacity; ctx.globalCompositeOperation = l.blend; ctx.imageSmoothingQuality = view && L.pointers.size ? 'low' : 'high';
+    applyTf(ctx, l); ctx.drawImage(src, 0, 0, cw, ch);
     ctx.restore();
   }
+}
+let checker = null;
+function checkerPattern(ctx) {
+  if (checker) return checker;
+  const c = canvas(16, 16), x = c.getContext('2d');
+  x.fillStyle = '#1d2029'; x.fillRect(0, 0, 16, 16); x.fillStyle = '#2b2f3a'; x.fillRect(0, 0, 8, 8); x.fillRect(8, 8, 8, 8);
+  return (checker = ctx.createPattern(c, 'repeat'));
 }
 function lyRender() { if (!L.raf) L.raf = requestAnimationFrame(draw); }
 function draw() {
   L.raf = 0;
   if (!L.W) return;
-  lctx.globalCompositeOperation = 'source-over'; lctx.clearRect(0, 0, L.W, L.H);
-  compose(lctx, true);
-  drawOverlay();
+  const s = lstage.getBoundingClientRect(), b = lboard.getBoundingClientRect();
+  if (!s.width || !b.width) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1);
+  const cw = Math.round(s.width * dpr), ch = Math.round(s.height * dpr);
+  if (lview.width !== cw || lview.height !== ch) { lview.width = cw; lview.height = ch; }
+  const x = lctx;
+  x.setTransform(1, 0, 0, 1, 0, 0); x.globalAlpha = 1; x.globalCompositeOperation = 'source-over'; x.clearRect(0, 0, cw, ch);
+  const ox = (b.left - s.left) * dpr, oy = (b.top - s.top) * dpr, bw = b.width * dpr, bh = b.height * dpr;
+  // 透明格子底與陰影，只畫在畫布範圍
+  x.save(); x.shadowColor = 'rgba(0,0,0,.6)'; x.shadowBlur = 40 * dpr; x.shadowOffsetY = 14 * dpr; x.fillStyle = '#1d2029'; x.fillRect(ox, oy, bw, bh); x.restore();
+  x.fillStyle = checkerPattern(x); x.fillRect(ox, oy, bw, bh);
+  x.save(); x.beginPath(); x.rect(ox, oy, bw, bh); x.clip();
+  x.setTransform(bw / L.W, 0, 0, bh / L.H, ox, oy);
+  compose(x, true, true);
+  x.restore();
+  x.setTransform(bw / L.W, 0, 0, bh / L.H, ox, oy);
+  drawOverlay(x);
+  x.setTransform(1, 0, 0, 1, 0, 0);
 }
-function drawOverlay() {
-  const o = loctx; o.clearRect(0, 0, L.W, L.H);
+function drawOverlay(o) {
   const ps = pxScale(), l = L.active;
   if (L.tool === 'move' && l) {
     const w = l.canvas.width, h = l.canvas.height;
@@ -205,7 +230,6 @@ async function openLayers(file) {
     // 編輯畫布最長 DOC_MAX；背景照片本身保留到 SRC_MAX，輸出大圖時才不會糊
     const k = Math.min(1, DOC_MAX / Math.max(c.width, c.height));
     L.W = Math.round(c.width * k); L.H = Math.round(c.height * k);
-    lview.width = lover.width = L.W; lview.height = lover.height = L.H;
     L.srcW = c.src.naturalWidth; L.srcH = c.src.naturalHeight; L.srcLong = Math.max(L.srcW, L.srcH); L.baseRatio = c.width / c.height; L.ratio = 'orig'; L.res = 'orig'; L.customW = 0;
     L.seq = 0; L.layers = [photoLayer('背景', c, { x: L.W / 2, y: L.H / 2, s: L.W / c.width, r: 0, fx: 1 })]; L.active = L.layers[0];
     L.undo = []; L.redo = []; L.dirty = false; L.stroke = null; L.gesture = null; L.pointers.clear();
@@ -217,18 +241,18 @@ async function openLayers(file) {
 function resetLayers() {
   L.urls.forEach(u => URL.revokeObjectURL(u)); L.urls = [];
   L.layers = []; L.active = null; L.undo = []; L.redo = []; L.dirty = false; L.W = L.H = 0; L.stroke = null;
-  lview.width = lover.width = lview.height = lover.height = 1;
+  lview.width = lview.height = 1;
 }
 
 function setDocSize(w, h) {
-  L.W = w; L.H = h; lview.width = lover.width = w; lview.height = lover.height = h;
+  L.W = w; L.H = h;
   fitLayers(); updateSizeChip();
 }
 
 // ---------- 縮放畫面 ----------
 function applyLView() {
   const v = L.view; lboard.style.transform = `translate(${v.tx}px,${v.ty}px) scale(${v.z})`;
-  $('#lbtnFit').hidden = !v.moved;
+  $('#lbtnFit').hidden = !v.moved; lyRender();
 }
 function fitLayers() {
   if (!L.W) return;
@@ -275,7 +299,7 @@ lstage.addEventListener('pointerdown', e => {
     L.gesture = { type: 'move', p0: p, tf0: { ...L.active.tf }, before: snap() };
     return;
   }
-  if (L.tool === 'picker') { pickColor(p); return; }
+  if (L.tool === 'picker') { pickColor(p, e); return; }
   startStroke(p);
 });
 lstage.addEventListener('pointermove', e => {
@@ -392,10 +416,12 @@ function endStroke() {
   pushHist({ t: 'p', cnv: t, x: x0, y: y0, before, after, bytes: w * h * 8, l: st.l, prevSrc });
   renderStrip(); lyRender();
 }
-function pickColor(p) {
-  const x = Math.floor(p.x), y = Math.floor(p.y);
-  if (x < 0 || y < 0 || x >= L.W || y >= L.H) return;
-  const d = lctx.getImageData(x, y, 1, 1).data;
+function pickColor(p, e) {
+  if (p.x < 0 || p.y < 0 || p.x >= L.W || p.y >= L.H) return;
+  // 從合成結果取色（不含透明格子底）
+  const c = canvas(1, 1), x = c.getContext('2d');
+  x.setTransform(1, 0, 0, 1, -Math.floor(p.x), -Math.floor(p.y)); compose(x, false);
+  const d = x.getImageData(0, 0, 1, 1).data;
   if (d[3] < 10) { toast('這裡是透明的，換個地方點'); return; }
   L.color = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join('');
   saveTools(); vibrate(); lySetTool('brush'); toast('已取色，切換到筆刷');
@@ -426,7 +452,7 @@ let cursorTimer = 0;
     if (!PAINT_TOOLS.includes(L.tool)) return;
     L.opts[L.tool][k] = Number(e.target.value); syncSliders();
     if (k === 'size') { // 調大小時在畫面中央顯示筆刷尺寸
-      const r = lview.getBoundingClientRect(), s = lstage.getBoundingClientRect();
+      const r = lboard.getBoundingClientRect(), s = lstage.getBoundingClientRect();
       L.cursor = docPtC(s.left + s.width / 2, s.top + s.height / 2);
       if (r.width) lyRender();
       clearTimeout(cursorTimer); cursorTimer = setTimeout(() => { L.cursor = null; lyRender(); }, 700);

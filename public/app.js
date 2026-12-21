@@ -30,6 +30,7 @@ const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restor
 const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '修牙齒：用手指塗抹牙齒，只修塗到的地方　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
 const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand', layers: '#i-layers' };
 function showScreen(name) {
+  if (name === 'home' && S.updateReady && !S.busy) { S.updateReady = false; location.reload(); return; } // 回首頁時套用新版
   S.screen = name;
   $('#home').hidden = name !== 'home';
   $('#editor').hidden = name === 'home' || name === 'layers';
@@ -1005,7 +1006,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloaded) return;
     if (S.screen === 'home' && !S.busy) { reloaded = true; location.reload(); }
-    else toast('有新版本，下次開啟 App 時會套用');
+    else { S.updateReady = true; toast('有新版本，回到首頁時會自動更新'); }
   });
 }
 // 開場動畫：播完就移除；點一下可提前略過

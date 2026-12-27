@@ -189,8 +189,8 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .u-official .field-hint{display:block;margin-top:8px}
 
 /* 首頁模式切換：移除路人／職場形象照 */
-.mode-tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:3px;padding:3px;border-radius:16px;background:var(--glass);border:1px solid var(--line);flex:none}
-.mode-tab{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;height:56px;border-radius:12px;font-weight:600;font-size:13px;white-space:nowrap;color:var(--muted);transition:background .2s,color .2s}
+.mode-tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:3px;padding:3px;border-radius:16px;background:var(--glass);border:1px solid var(--line);flex:none}
+.mode-tab{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:5px;height:42px;border-radius:12px;font-weight:600;font-size:13px;white-space:nowrap;color:var(--muted);transition:background .2s,color .2s}
 .mode-tab svg{width:18px;height:18px;flex:none}
 @media (max-width:420px){.mode-tab{font-size:12px;letter-spacing:-.03em}}
 @media (max-width:359px){.mode-tab{font-size:11px;letter-spacing:-.05em}}
@@ -306,3 +306,25 @@ input[type=range]::-moz-range-thumb{width:24px;height:24px;border-radius:50%;bac
 .lcustom label{flex:1;margin:0}
 .lcustom .lx{padding-bottom:14px;color:var(--muted)}
 #lDoSave{margin-top:14px}
+
+/* 濾鏡調色 */
+.fxstage{display:flex;align-items:center;justify-content:center;padding:16px}
+#fxView{display:block;max-width:100%;max-height:100%;width:auto;height:auto;border-radius:4px;box-shadow:0 20px 60px -20px #000;pointer-events:none}
+.fxstage .floating{top:auto;bottom:12px}
+.fxpanel{gap:10px}
+.fxseg button svg{width:16px;height:16px}
+.fxpane{display:flex;flex-direction:column;gap:10px}
+.fxstrip{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;margin:0 -14px;padding:2px 14px}
+.fxstrip::-webkit-scrollbar{display:none}
+.fxp{flex:none;display:flex;flex-direction:column;align-items:center;gap:5px;width:66px;font-size:11.5px;color:var(--muted)}
+.fxp canvas{width:62px;height:62px;border-radius:12px;display:block;box-shadow:0 0 0 1px var(--line);transition:box-shadow .15s}
+.fxp.on{color:#fff;font-weight:600}
+.fxp.on canvas{box-shadow:0 0 0 2px var(--bg2),0 0 0 4px #ff4d6d}
+#fxAmtRow.dim{opacity:.4}
+.fxadj-name{display:flex;flex-direction:column;align-items:flex-start;width:58px;line-height:1.2;text-align:left}
+.fxadj-name span{color:var(--text);font-weight:600}
+.fxadj-name small{font-size:10.5px;color:var(--muted)}
+.fxchips .chip{height:32px;padding:0 12px;font-size:13px;position:relative}
+.fxchips .chip.set::after{content:"";position:absolute;top:4px;right:5px;width:6px;height:6px;border-radius:50%;background:var(--a2)}
+.fx-actions{display:grid;grid-template-columns:1fr 1.4fr;gap:8px}
+.fx-actions .btn{padding:0 10px}

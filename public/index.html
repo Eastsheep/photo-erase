@@ -63,6 +63,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
     <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6"/></symbol>
     <symbol id="i-type" viewBox="0 0 24 24"><path d="M4 7V4h16v3M9 20h6M12 4v16"/></symbol>
+    <symbol id="i-palette" viewBox="0 0 24 24"><path d="M12 22a10 10 0 1 1 10-10c0 2.8-2.2 4-4 4h-2a2 2 0 0 0-1.5 3.3A1.6 1.6 0 0 1 12 22z"/><circle cx="7.5" cy="10.5" r="1.3"/><circle cx="11" cy="6.8" r="1.3"/><circle cx="16" cy="8" r="1.3"/></symbol>
     <symbol id="i-briefcase" viewBox="0 0 24 24"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/><path d="M2 13h20"/></symbol>
   </defs>
 </svg>
@@ -83,6 +84,7 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <button class="mode-tab" role="tab" data-mode="beauty"><svg><use href="#i-smile"/></svg>人像美容</button>
       <button class="mode-tab" role="tab" data-mode="restore"><svg><use href="#i-wand"/></svg>畫質修復</button>
       <button class="mode-tab" role="tab" data-mode="layers"><svg><use href="#i-layers"/></svg>圖層疊圖</button>
+      <button class="mode-tab" role="tab" data-mode="filter"><svg><use href="#i-palette"/></svg>濾鏡調色</button>
     </div>
     <div class="hero">
       <div class="hero-art">
@@ -98,6 +100,8 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <h1 data-for="restore" hidden>模糊、老舊照片<br><span class="grad">一鍵變清晰</span></h1>
       <p data-for="restore" hidden>去模糊、去雜訊、放大解析度、修復老照片，AI 保留原本的人物與構圖。</p>
       <h1 data-for="layers" hidden>多張照片疊在一起<br><span class="grad">自由合成創作</span></h1>
+      <h1 data-for="filter" hidden>一鍵套用濾鏡<br><span class="grad">調出你要的色調</span></h1>
+      <p data-for="filter" hidden>18 款濾鏡加上曝光、對比、色溫、暗角、顆粒等 13 項微調，即時預覽，原尺寸輸出不壓縮。</p>
       <p data-for="layers" hidden>多圖層、混合模式、不透明度，搭配筆刷、橡皮擦與圖層遮罩精修邊緣，像專業修圖軟體一樣自由。</p>
     </div>
     <div class="home-actions">
@@ -129,6 +133,11 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       <li><span class="f-ico"><svg><use href="#i-layers"/></svg></span><div><b>多圖層與混合模式</b><small>疊加照片、文字、純色，色彩增值、濾色、覆蓋等 16 種</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-brush"/></svg></span><div><b>筆刷與橡皮擦</b><small>可調大小、不透明度、硬度，還有滴管取色</small></div></li>
       <li><span class="f-ico"><svg><use href="#i-mask"/></svg></span><div><b>圖層遮罩</b><small>不破壞原圖地隱藏邊緣，塗錯了隨時塗回來</small></div></li>
+    </ul>
+    <ul class="features" data-for="filter" hidden>
+      <li><span class="f-ico"><svg><use href="#i-palette"/></svg></span><div><b>18 款濾鏡</b><small>日系清新、底片、電影青橙、復古、黑白…可調強度</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-sliders"/></svg></span><div><b>專業微調</b><small>曝光、對比、亮部陰影、色溫、清晰度、暗角、顆粒</small></div></li>
+      <li><span class="f-ico"><svg><use href="#i-shield"/></svg></span><div><b>原尺寸輸出</b><small>不用 AI、不上傳，4000×6000 原圖照原像素存</small></div></li>
     </ul>
     <ul class="features" data-for="restore" hidden>
       <li><span class="f-ico"><svg><use href="#i-wand"/></svg></span><div><b>去模糊、去雜訊</b><small>手震、失焦、夜拍顆粒都能救</small></div></li>
@@ -357,6 +366,31 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
       </div>
     </div>
   </section>
+
+  <!-- 濾鏡調色 -->
+  <section id="fxEditor" class="editor" hidden>
+    <div id="fxStage" class="stage fxstage">
+      <canvas id="fxView"></canvas>
+      <span id="fxTagOrig" class="tag tag-l" hidden>原圖</span>
+      <button id="fxCompare" class="icon-btn floating" aria-label="按住看原圖"><svg><use href="#i-eye"/></svg></button>
+      <div id="fxCoach" class="coach">按住照片可以看原圖</div>
+    </div>
+    <div class="panel fxpanel">
+      <div class="lseg fxseg"><button type="button" class="on" data-fxtab="presets"><svg><use href="#i-palette"/></svg>濾鏡</button><button type="button" data-fxtab="adjust"><svg><use href="#i-sliders"/></svg>調整</button></div>
+      <div class="fxpane" data-fxpane="presets">
+        <div id="fxPresets" class="fxstrip"></div>
+        <div class="brush-row mix-row" id="fxAmtRow"><span class="mix-label">濾鏡強度</span><input id="fxAmt" type="range" min="0" max="100" value="100" aria-label="濾鏡強度"><span class="mix-val" id="fxAmtV">100</span></div>
+      </div>
+      <div class="fxpane" data-fxpane="adjust" hidden>
+        <div class="brush-row mix-row"><button type="button" id="fxAdjReset" class="mix-label fxadj-name" aria-label="這一項歸零"><span id="fxAdjName">曝光</span><small>歸零</small></button><input id="fxAdj" type="range" min="-100" max="100" value="0" aria-label="調整數值"><span class="mix-val" id="fxAdjV">0</span></div>
+        <div id="fxAdjChips" class="chips fxchips"></div>
+      </div>
+      <div class="fx-actions">
+        <button id="fxReset" type="button" class="btn btn-glass"><svg><use href="#i-refresh"/></svg>全部重設</button>
+        <button id="fxSave" type="button" class="btn btn-primary"><svg><use href="#i-download"/></svg>儲存原尺寸</button>
+      </div>
+    </div>
+  </section>
 </div>
 
 <dialog id="lsheet" class="sheet">
@@ -505,5 +539,6 @@ try { if (sessionStorage.getItem('pe.splashShown')) document.documentElement.cla
 <script src="app.js"></script>
 <script src="jpeg-encoder.js"></script>
 <script src="layers.js"></script>
+<script src="filters.js"></script>
 </body>
 </html>

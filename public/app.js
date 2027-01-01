@@ -25,16 +25,17 @@ function toast(msg, ms = 2800) { const t = $('#toast'); t.textContent = msg; t.h
 function vibrate(ms = 10) { try { navigator.vibrate?.(ms); } catch {} }
 
 // ---------- 畫面切換 ----------
-const MODES = ['erase', 'portrait', 'beauty', 'restore', 'layers'];
-const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復', layers: '圖層疊圖' };
+const MODES = ['erase', 'portrait', 'beauty', 'restore', 'layers', 'filter'];
+const MODE_TITLE = { portrait: '職場形象照', beauty: '人像美容', restore: '畫質修復', layers: '圖層疊圖', filter: '濾鏡調色' };
 const COACH = { edit: '用手指圈出要移除的人或物　·　雙指可縮放', portrait: '選好服裝與背景，按下生成', beauty: '修牙齒：用手指塗抹牙齒，只修塗到的地方　·　雙指可縮放', restore: '選擇要修的問題，按下開始修復　·　雙指可縮放' };
-const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand', layers: '#i-layers' };
+const HERO_ICON = { erase: '#i-sparkles', portrait: '#i-briefcase', beauty: '#i-smile', restore: '#i-wand', layers: '#i-layers', filter: '#i-palette' };
 function showScreen(name) {
   if (name === 'home' && S.updateReady && !S.busy) { S.updateReady = false; location.reload(); return; } // 回首頁時套用新版
   S.screen = name;
   $('#home').hidden = name !== 'home';
-  $('#editor').hidden = name === 'home' || name === 'layers';
+  $('#editor').hidden = ['home', 'layers', 'filter'].includes(name);
   $('#layerEditor').hidden = name !== 'layers';
+  $('#fxEditor').hidden = name !== 'filter';
   $('#brand').hidden = name !== 'home';
   $('#btnBack').hidden = name === 'home';
   $('#barTitle').hidden = name === 'home';
@@ -53,16 +54,17 @@ function showScreen(name) {
     : '拖曳畫面上的滑桿，比對修圖前後';
   $('#resultPanel').hidden = name !== 'result';
   $('#compare').hidden = $('#tagBefore').hidden = $('#tagAfter').hidden = name !== 'result';
-  if (name !== 'home' && name !== 'layers') requestAnimationFrame(fitView);
+  if (!['home', 'layers', 'filter'].includes(name)) requestAnimationFrame(fitView);
 }
 // ---------- 儲存檢核 ----------
 // resultSaved：目前結果是否已儲存；baseDirty：「繼續修」後畫面上的照片含有尚未儲存的修改
-function hasUnsaved() { if (S.screen === 'layers') return L.dirty; return S.result ? !S.resultSaved : !!S.baseDirty; }
+function hasUnsaved() { if (S.screen === 'layers') return L.dirty; if (S.screen === 'filter') return FX.dirty; return S.result ? !S.resultSaved : !!S.baseDirty; }
 const UNSAVED_MSG = '修好的照片還沒儲存，離開後就找不回來了。確定要離開嗎？';
 $('#btnBack').onclick = () => {
   if (S.busy) return;
   if (hasUnsaved() && !confirm(UNSAVED_MSG)) return;
   if (S.screen === 'layers') resetLayers();
+  if (S.screen === 'filter') FX.reset();
   S.result = S.resultFull = S.beautyGen = null; S.baseDirty = false; showScreen('home');
 };
 window.addEventListener('beforeunload', e => { if (hasUnsaved() || S.busy) { e.preventDefault(); e.returnValue = ''; } });
@@ -71,6 +73,7 @@ window.addEventListener('beforeunload', e => { if (hasUnsaved() || S.busy) { e.p
 function onFile(e) {
   const f = e.target.files?.[0]; if (!f) return;
   if (S.homeMode === 'layers') { e.target.value = ''; return openLayers(f); }
+  if (S.homeMode === 'filter') { e.target.value = ''; return FX.open(f); }
   S.mode = S.homeMode;
   const url = URL.createObjectURL(f);
   const img = new Image();
